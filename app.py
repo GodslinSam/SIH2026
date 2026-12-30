@@ -1,4 +1,5 @@
 import base64
+from copy import deepcopy
 import io
 import time
 import re
@@ -906,6 +907,9 @@ if user_query:
             st.session_state
             .mastery_prob,
 
+        "bkt_engine":
+            deepcopy(st.session_state.bkt_engine),
+
         "feynman_passed":
             st.session_state
             .feynman_passed,
@@ -943,93 +947,18 @@ if user_query:
         )
     )
 
-    if (
-            previous_phase == "SOCRATIC"
-            and result.get("intent") == "ANSWER_ATTEMPT"
-    ):
-        correct = result.get(
-            "correct_enough",
-            False
-        )
+    # The graph has already recorded the observation and chosen the
+    # next phase. Streamlit only persists/render its returned state.
+    st.session_state.bkt_engine = result["bkt_engine"]
+    st.session_state.mastery_prob = result["mastery_prob"]
+    st.session_state.feynman_passed = result["feynman_passed"]
+    st.session_state.counterfactual_passed = result["counterfactual_passed"]
 
-        st.session_state.mastery_prob = (
-            st.session_state.bkt_engine.update(
-                st.session_state.topic,
-                correct
-            )
-        )
-        if st.session_state.mastery_prob >= 0.80:
-            st.session_state.phase = "FEYNMAN"
-            st.rerun()
-        mastery_placeholder.metric(
-            "Concept Mastery P(L)",
-            f"{st.session_state.mastery_prob * 100:.1f}%"
-        )
-
-        mastery_progress_placeholder.progress(
-            float(
-                st.session_state.mastery_prob
-            )
-        )
-    # ========================================================
-    # CHECKPOINT UPDATES
-    # ========================================================
-
-    # --------------------------------------------------------
-    # Feynman
-    # --------------------------------------------------------
-
-    if previous_phase == "FEYNMAN":
-
-        passed = result.get(
-            "feynman_passed",
-            False
-        )
-
-        st.session_state.feynman_passed = (
-            passed
-        )
-
-        st.session_state.mastery_prob = (
-
-            st.session_state
-            .bkt_engine
-            .update(
-
-                st.session_state.topic,
-
-                passed
-
-            )
-        )
-
-    # --------------------------------------------------------
-    # Counterfactual
-    # --------------------------------------------------------
-
-    elif previous_phase == "COUNTERFACTUAL":
-
-        passed = result.get(
-            "counterfactual_passed",
-            False
-        )
-
-        st.session_state.counterfactual_passed = (
-            passed
-        )
-
-        st.session_state.mastery_prob = (
-
-            st.session_state
-            .bkt_engine
-            .update(
-
-                st.session_state.topic,
-
-                passed
-
-            )
-        )
+    mastery_placeholder.metric(
+        "Concept Mastery P(L)",
+        f"{st.session_state.mastery_prob * 100:.1f}%"
+    )
+    mastery_progress_placeholder.progress(float(st.session_state.mastery_prob))
 
     # ========================================================
     # UPDATE STATE

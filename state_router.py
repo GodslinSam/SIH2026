@@ -2,6 +2,7 @@ from typing import Literal, TypedDict
 
 from langgraph.graph import END, StateGraph
 
+from bkt_engine import BKTEngine
 from evaluator import GroundedEvaluator
 from rag_engine import NCERTRetriever
 from teaching_engine import PedagogicalEngine
@@ -35,6 +36,8 @@ class SessionState(
     cognitive_load: float
 
     mastery_prob: float
+
+    bkt_engine: BKTEngine
 
     feynman_passed: bool
 
@@ -106,6 +109,14 @@ def analyze_node(
         "INITIAL"
     )
 
+    # No evidence can be evaluated if retrieval failed. Checkpoint
+    # responses are evaluated by their dedicated node, not twice.
+    if not state.get("ncert_context") or phase in {
+        "FEYNMAN", "COUNTERFACTUAL", "FEYNMAN_PENDING",
+        "COUNTERFACTUAL_PENDING", "ASSESSMENT_READY",
+    }:
+        return state
+
     # The first student message MUST result
     # in teaching, regardless of intent.
     if phase == "INITIAL":
@@ -150,12 +161,22 @@ def analyze_node(
         result.correct_enough
     )
 
+    # Update mastery before the conditional edge chooses the next lesson.
+    if phase == "SOCRATIC" and result.intent == "ANSWER_ATTEMPT":
+        record_mastery(state, result.correct_enough)
+
     return state
 
 
 # ============================================================
 # FEYNMAN / COUNTERFACTUAL EVALUATION
 # ============================================================
+
+def record_mastery(state: SessionState, correct: bool):
+    """Record one observation in the per-session BKT engine."""
+    engine = state["bkt_engine"]
+    state["mastery_prob"] = engine.update(state["topic"], correct)
+
 
 def evaluate_checkpoint_node(
     state: SessionState
@@ -164,6 +185,9 @@ def evaluate_checkpoint_node(
     phase = state.get(
         "phase"
     )
+
+    if not state.get("ncert_context"):
+        return state
 
     if phase == "FEYNMAN":
 
@@ -189,6 +213,9 @@ def evaluate_checkpoint_node(
             result.passed
             and result.confidence >= 0.60
         )
+        # A new Feynman attempt invalidates any earlier counterfactual pass.
+        state["counterfactual_passed"] = False
+        record_mastery(state, state["feynman_passed"])
 
     elif phase == "COUNTERFACTUAL":
 
@@ -214,6 +241,7 @@ def evaluate_checkpoint_node(
             result.passed
             and result.confidence >= 0.60
         )
+        record_mastery(state, state["counterfactual_passed"])
 
     return state
 
@@ -250,6 +278,15 @@ def route_after_analysis(
         return "stop"
 
     # --------------------------------------------------------
+    # A model failure while generating a checkpoint must not turn the
+    # student's next message into an answer to a question they never saw.
+    if phase == "FEYNMAN_PENDING":
+        return "feynman"
+    if phase == "COUNTERFACTUAL_PENDING":
+        return "counterfactual"
+    if phase == "ASSESSMENT_READY":
+        return "stop"
+
     # FIRST TURN
     # --------------------------------------------------------
 
@@ -377,7 +414,9 @@ def route_after_analysis(
         if state.get(
             "counterfactual_passed",
             False
-        ):
+        ) and state.get("feynman_passed", False) and state.get(
+            "mastery_prob", 0.50
+        ) >= 0.80:
 
             return "stop"
 
@@ -561,6 +600,13 @@ def adaptive_fallback_node(
 # FEYNMAN
 # ============================================================
 
+def checkpoint_generated(response: str) -> bool:
+    """Recognize the teaching engine's failure response, not a question."""
+    return bool(response and response.strip()) and not response.startswith(
+        "I could not generate a response safely"
+    ) and not response.startswith("I do not have enough verified NCERT context")
+
+
 def feynman_node(
     state: SessionState
 ):
@@ -578,9 +624,14 @@ def feynman_node(
         )
     )
 
-    state["phase"] = (
-        "FEYNMAN"
-    )
+    if checkpoint_generated(state["response"]):
+        state["phase"] = "FEYNMAN"
+    else:
+        state["phase"] = "FEYNMAN_PENDING"
+        state["response"] = (
+            "I could not generate the Feynman checkpoint. "
+            "Send a message to retry; your mastery has been preserved."
+        )
 
     return state
 
@@ -606,9 +657,14 @@ def counterfactual_node(
         )
     )
 
-    state["phase"] = (
-        "COUNTERFACTUAL"
-    )
+    if checkpoint_generated(state["response"]):
+        state["phase"] = "COUNTERFACTUAL"
+    else:
+        state["phase"] = "COUNTERFACTUAL_PENDING"
+        state["response"] = (
+            "I could not generate the counterfactual checkpoint. "
+            "Send a message to retry; your mastery has been preserved."
+        )
 
     return state
 
@@ -640,13 +696,29 @@ def stop_node(
         )
     ):
 
+        state["phase"] = "ASSESSMENT_READY"
         state["response"] = (
             "Good. You passed the counterfactual "
             "reasoning checkpoint. Your concept is "
             "now ready for the independent assessment."
         )
 
+    elif state.get("phase") == "ASSESSMENT_READY":
+        state["response"] = (
+            "Your learning checkpoints are complete. "
+            "You can start the independent assessment below."
+        )
+
     return state
+
+
+def route_analysis_node(state: SessionState):
+    # Retrieval failure must not invalidate checkpoints or mastery.
+    if not state.get("ncert_context"):
+        return "stop"
+    if state.get("phase") in {"FEYNMAN", "COUNTERFACTUAL"}:
+        return "evaluate_checkpoint"
+    return route_after_analysis(state)
 
 
 # ============================================================
@@ -726,23 +798,7 @@ workflow.add_conditional_edges(
 
     "analyze",
 
-    lambda state:
-
-        (
-            "evaluate_checkpoint"
-
-            if state.get(
-                "phase"
-            )
-            in {
-                "FEYNMAN",
-                "COUNTERFACTUAL"
-            }
-
-            else route_after_analysis(
-                state
-            )
-        ),
+    route_analysis_node,
 
     {
         "evaluate_checkpoint":
