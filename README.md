@@ -1,107 +1,83 @@
-Elenchus AI
+# Elenchus AI
 
-A hallucination-resistant, Socratic NCERT Physics tutor.
+Elenchus AI is a Socratic NCERT Physics tutor built for SIH 2026. It retrieves passages from an indexed NCERT chapter, asks guiding questions, and uses the student's answers to decide when to revisit a concept or move on. The name comes from the Socratic *elenchus*, a method of probing understanding through questions.
 
-Elenchus AI doesn't let a language model freewheel a lesson. It grounds every explanation in retrieved NCERT textbook content, controls the teaching sequence with a deterministic state machine, tracks student mastery with a Bayesian model, and gates the final assessment on demonstrated understanding — not time spent or questions answered.
+## What the tutor does
 
-Named after the Socratic elenchus: the method of teaching through cross-examining questions rather than handing over answers.
+- Retrieves NCERT passages from Chroma Cloud and displays their filenames and page numbers when available.
+- Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and model-generated evaluations.
+- Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session also tracks a cognitive-load heuristic based on time, attempts, errors, and hints.
+- Unlocks the independent assessment at **80% estimated mastery** after both checkpoints pass. The Feynman checkpoint asks the student to explain in their own words. The counterfactual checkpoint asks what would change under different assumptions.
+- Accepts typed answers or photos of handwritten work during the assessment. Groq vision transcribes the image, SymPy checks numerical answers, and a Groq text model evaluates conceptual answers.
 
-Why this exists
+## Run locally
 
-Most AI tutoring demos are a system prompt wrapped around a chat model: "act like a patient physics teacher." That's fast to build and easy to break — the model can invent formulas, skip straight to the answer, or declare a student "ready" with no real signal behind it.
+You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and API key. The first ingestion may download the `all-MiniLM-L6-v2` embedding model.
 
-Elenchus AI takes the harder path: the language model is only ever the content generator. Every decision that matters pedagogically — what's true, when to move on, how well the student actually understands — is handled by a separate, auditable layer that the LLM does not control.
+1. Clone the repository and install the dependencies in a virtual environment.
 
-What it does
-Answers only from the NCERT textbook. Every response is grounded in retrieved chapter content. If nothing relevant is retrieved, the tutor says so and refuses to answer rather than guessing.
-Teaches Socratically. It asks guiding questions instead of solving problems for the student, and never reveals a final answer mid-lesson.
-Detects missing prerequisites mid-conversation and branches into a short prerequisite lesson before returning to the main topic.
-Tracks mastery probabilistically using Bayesian Knowledge Tracing, not a raw score.
-Adapts to struggle. A cognitive-load signal (latency, attempts, error streaks) can slow the lesson down when a student is overwhelmed.
-Requires two independent understanding checks — a Feynman explanation and a counterfactual reasoning question — before unlocking the final test.
-Grades handwritten work. Students can photograph scratch-pad solutions; a vision model transcribes (never solves) the handwriting, and SymPy verifies the math symbolically.
-Proctors the final assessment. Tab-switch / window-blur detection can auto-cancel an in-progress test.
-Architecture
-NCERT PDF ──(offline, once)──> vector_ingest.py ──> Chroma vector store
-                                                          │
-Student message ──> retrieve (RAG) ──> analyze (LLM) ──> state router (deterministic)
-                                                          │
-                              ┌───────────────────────────┼───────────────────────────┐
-                              ▼                           ▼                           ▼
-                          Teach node                 Socratic node              Checkpoint node
-                       (grounded lesson)         (guiding questions)     (Feynman / counterfactual)
-                              │                           │                           │
-                              └──────────────> Student model update (BKT + cognitive load)
-                                                          │
-                                          loops to next turn, or unlocks
-                                                          ▼
-                                              Independent assessment
-                                    (grounded questions, OCR + SymPy + LLM grading,
-                                             proctored via focus integrity)
+   ```bash
+   git clone https://github.com/GodslinSam/SIH2026.git
+   cd SIH2026
+   python -m venv .venv
+   source .venv/bin/activate
+   python -m pip install -r requirements.txt
+   ```
 
-The teaching sequence is a LangGraph state machine: TEACH → SOCRATIC → PREREQUISITE_CHECK → ADAPTIVE_FALLBACK → FEYNMAN → COUNTERFACTUAL → ASSESSMENT. Transitions are decided by a plain Python function thresholding on mastery probability, cognitive load, and prerequisite flags — never by the LLM itself.
+   In Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
 
-Modules
-File	Role
-app.py	Streamlit UI, session state, assessment flow
-state_router.py	LangGraph state machine controlling the lesson sequence
-teaching_engine.py	Grounded prompts for teach / Socratic / prerequisite / fallback / checkpoint phases
-rag_engine.py	Retrieves NCERT context from the vector store
-vector_ingest.py	One-time offline ingestion of the NCERT PDF into the vector store
-evaluator.py	LLM-graded evaluation of turns, Feynman/counterfactual checkpoints, assessment answers
-assessment_engine.py	Generates the grounded independent assessment
-bkt_engine.py	Bayesian Knowledge Tracing mastery model
-cognitive_load.py	Deterministic struggle signal from latency/attempts/errors/hints
-prerequisite_graph.py	Concept dependency graph (NetworkX)
-ocr_processor.py	Vision-model transcription of handwritten scratch work
-math_verifier.py	SymPy-based symbolic/numeric answer verification
-focus_integrity.py	Browser focus/visibility monitoring during the proctored assessment
-student_interface.py	Renders cited NCERT sources used in a response
-Tech stack
-Streamlit — UI and session state
-LangGraph — pedagogical state machine
-LangChain + Groq — LLM orchestration and fast inference
-ChromaDB + sentence-transformers (all-MiniLM-L6-v2) — vector retrieval
-SymPy — symbolic and numeric math verification
-NetworkX — prerequisite concept graph
-Pydantic — validated, structured LLM outputs
-Setup
-1. Install dependencies
-bash
-pip install -r requirements.txt
-2. Configure environment
+2. Create a `.env` file in the repository root. Replace the credential placeholders with values from your accounts. The two Groq model IDs below are the defaults in the code. Change them if your account uses different models.
 
-Create a .env file:
+   ```dotenv
+   GROQ_API_KEY=your_groq_api_key
+   GROQ_TEXT_MODEL=openai/gpt-oss-120b
+   GROQ_VISION_MODEL=qwen/qwen3.6-27b
 
-env
-GROQ_API_KEY=your_groq_key
-GROQ_TEXT_MODEL=openai/gpt-oss-120b
-GROQ_VISION_MODEL=qwen/qwen3.6-27b
+   CHROMA_COLLECTION=ncert_physics
+   CHROMA_TENANT=your_chroma_tenant
+   CHROMA_DATABASE=your_chroma_database
+   CHROMA_API_KEY=your_chroma_api_key
+   ```
 
-CHROMA_COLLECTION=ncert_physics
-CHROMA_TENANT=your_chroma_tenant
-CHROMA_DATABASE=your_chroma_database
-CHROMA_API_KEY=your_chroma_cloud_key
-3. Ingest the textbook (run once)
-bash
-python vector_ingest.py
+3. Index the bundled chapter, then start Streamlit. Run ingestion once for the collection you want to use. For a revised PDF, use a fresh collection to avoid mixing it with old chunks.
 
-This chunks ncert_physics_chapter.pdf and embeds it into the Chroma collection. Re-run this any time the source PDF changes.
+   ```bash
+   python vector_ingest.py
+   streamlit run app.py
+   ```
 
-4. Run the app
-bash
-streamlit run app.py
-How a session flows
-A student's first message sets the session topic.
-Every turn retrieves NCERT context, then a state router decides whether to teach, ask a Socratic question, address a missing prerequisite, slow down, or move to a checkpoint — based on mastery probability and cognitive load, not LLM discretion.
-Passing a Feynman explanation check and a counterfactual reasoning check, plus reaching sufficient mastery, unlocks the independent assessment.
-The assessment is generated fresh from the same verified context, graded via symbolic math verification and grounded LLM evaluation, with typed or handwritten (OCR'd) answers and focus-integrity proctoring throughout.
-Known limitations
+4. Open the local URL that Streamlit prints. Ask about a concept covered by the indexed chapter, answer the guiding questions, and expand **Verified NCERT sources used** to see the retrieved references.
 
-Being upfront about these — they're understood, scoped, and mostly small fixes rather than open questions:
+## How a session works
 
-Mastery updates only at checkpoints. Mastery currently updates after Feynman/counterfactual checkpoints and assessment answers, not during ordinary Socratic dialogue — closing this loop is a small, identified fix.
-Confidence scores are self-reported by the LLM, not calibrated via log-probabilities or self-consistency sampling. They're used as a threshold gate, which is a known-imperfect signal.
-The prerequisite graph is a small hand-authored example (a handful of edges), not yet auto-derived from the textbook, and isn't currently cross-checked against the LLM's own prerequisite claims.
-Numeric answer verification uses a tight exact-equality tolerance, which can reject correctly-rounded answers.
-Single external dependency (Chroma Cloud) for retrieval — a local/offline vector store swap removes this as a live-demo risk.
+```mermaid
+flowchart TD
+    A["NCERT chapter PDF"] --> B["Chroma Cloud index"]
+    C["Student message"] --> D["Retrieve NCERT passages"]
+    B --> D
+    D --> E["Evaluate turn and route lesson"]
+    E --> F["Lesson, guiding question, or checkpoint"]
+    F --> G["Update session state and mastery"]
+    G --> H{"Mastery ≥ 80% and both checkpoints passed?"}
+    H -->|Yes| I["Enable independent assessment"]
+    H -->|Keep learning| C
+```
+
+The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks the model for 10 questions from retrieved material and starts only if at least five are returned. A browser visibility or blur signal can cancel an active assessment.
+
+## Project structure
+
+| Files | Role |
+| --- | --- |
+| [app.py](app.py), [student_interface.py](student_interface.py) | Streamlit UI, session state, assessment flow, and source display |
+| [vector_ingest.py](vector_ingest.py), [rag_engine.py](rag_engine.py) | PDF chunking, embeddings, indexing, and retrieval |
+| [state_router.py](state_router.py), [teaching_engine.py](teaching_engine.py), [evaluator.py](evaluator.py) | Lesson routing, grounded prompts, and structured evaluations |
+| [bkt_engine.py](bkt_engine.py), [cognitive_load.py](cognitive_load.py), [prerequisite_graph.py](prerequisite_graph.py) | Mastery updates, the struggle heuristic, and a hand-authored prerequisite graph prototype |
+| [assessment_engine.py](assessment_engine.py), [ocr_processor.py](ocr_processor.py), [math_verifier.py](math_verifier.py), [focus_integrity.py](focus_integrity.py) | Assessment generation, transcription, grading, and browser focus detection |
+
+## Prototype limits
+
+- Coverage depends on the PDF and the passages retrieved for a question. Grounding helps reduce unsupported answers, and model outputs still need review.
+- The evaluator’s confidence scores are model-reported. The prerequisite graph is a small hand-authored prototype. The current lesson router uses prerequisite signals from the evaluation flow.
+- Numerical grading uses a tight absolute tolerance, so rounding can affect the result. Focus monitoring is a browser-based signal.
+- A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.
