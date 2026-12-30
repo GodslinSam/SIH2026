@@ -1,0 +1,26 @@
+import unittest
+from math_verifier import verify_numeric_answer, verify_equation_equivalence
+
+
+class MathVerifierTests(unittest.TestCase):
+    def test_arithmetic_and_rounding(self):
+        self.assertTrue(verify_numeric_answer("2+3", "5"))
+        self.assertTrue(verify_numeric_answer("0.333333", "1/3"))
+        self.assertTrue(verify_numeric_answer("9.81 m/s^2", "9.81"))
+
+    def test_units(self):
+        self.assertFalse(verify_numeric_answer("10 kg", "10 N"))
+        self.assertTrue(verify_numeric_answer("100 cm", "1 m"))
+        self.assertFalse(verify_numeric_answer("1", "1 m"))
+
+    def test_disallowed_syntax(self):
+        for answer in ["f(1)", "[1]", "x.y", "2**10000000", "1/0"]:
+            self.assertFalse(verify_numeric_answer(answer, "1"))
+
+    def test_symbolic_equivalence(self):
+        self.assertTrue(verify_equation_equivalence("m*a", "a*m"))
+        self.assertFalse(verify_equation_equivalence("x+1", "x+2"))
+
+
+if __name__ == "__main__":
+    unittest.main()
