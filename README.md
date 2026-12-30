@@ -1,6 +1,10 @@
 # Elenchus AI
 
-Elenchus AI is a Socratic NCERT Physics tutor built for SIH 2026. It retrieves passages from an indexed NCERT chapter, asks guiding questions, and uses the student's answers to decide when to revisit a concept or move on. The name comes from the Socratic *elenchus*, a method of probing understanding through questions.
+A Socratic NCERT Physics tutor built for SIH 2026.
+
+## About
+
+Elenchus AI helps students work through Physics concepts by explaining their reasoning and answering guiding questions. It retrieves passages from an indexed NCERT chapter, asks guiding questions, and uses the student's answers to decide when to revisit a concept or move on. The name comes from the Socratic *elenchus*, a method of probing understanding through questions.
 
 ## What the tutor does
 
