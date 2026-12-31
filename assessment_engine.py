@@ -71,25 +71,39 @@ Do not put solutions or answers in the question text. Include evidence_excerpt:
 an exact short quotation from the supplied NCERT passage supporting each question.
 For numerical questions include a parseable numeric answer key in expected_expression,
 using plain decimal/scientific notation or simple arithmetic, with a space-separated
-SI unit when required (e.g. 3.2e-6 C, 5 N, 9.8 m/s^2). For conceptual questions use
+SI unit when required (e.g. 3.2e-6 C, 5 N, 9.8 m/s^2). Supported electrostatics
+units include C, uC, nC, mC, N, N/C, V/m, V, J, N*m^2/C^2, N*m^2/C.
+Use exactly one of these spellings where applicable. For conceptual questions use
 an empty expected_expression. Prefer conceptual questions if a numerical result
 cannot be unambiguously derived. Return just one JSON object:
 {"questions":[{"id":1,"type":"numerical","question":"...",
 "concept":"...","expected_expression":"5 N","evidence_excerpt":"..."}]}
 """
-        try:
-            raw = self.llm.invoke([
-                ("system", policy),
-                ("human", json.dumps({"context": context, "topic": topic, "count": count}, ensure_ascii=False)),
-            ]).content
-            assessment = AssessmentSet.model_validate(extract_json(raw))
-            normalized_context = " ".join(context.split())
-            if len(assessment.questions) > count or any(
-                " ".join(q.evidence_excerpt.split()) not in normalized_context
-                for q in assessment.questions
-            ):
-                raise ValueError("Question evidence was not found in supplied context")
-            return [q.model_dump() for q in assessment.questions]
-        except Exception as exc:
-            logger.warning("Assessment generation failed: %s", type(exc).__name__)
-            return []
+        # Retry once with a simpler conceptual-only task if the provider returns
+        # invalid JSON, keys or evidence. Never expose or grade an invalid set.
+        request = json.dumps({"context": context, "topic": topic, "count": count}, ensure_ascii=False)
+        normalized_context = " ".join(context.split())
+        for attempt in range(2):
+            instructions = policy
+            if attempt:
+                instructions += ("\nGenerate conceptual questions ONLY, with every expected_expression "
+                                 "empty. Copy evidence_excerpt verbatim from the context. "
+                                 "Do not include numerical answer keys.")
+            try:
+                raw = self.llm.invoke([("system", instructions), ("human", request)]).content
+            except Exception as exc:
+                logger.warning("Assessment provider failed: %s", type(exc).__name__)
+                return []
+            try:
+                assessment = AssessmentSet.model_validate(extract_json(raw))
+                if len(assessment.questions) > count or any(
+                    " ".join(q.evidence_excerpt.split()) not in normalized_context
+                    for q in assessment.questions
+                ):
+                    raise ValueError("Question evidence was not found in supplied context")
+                if attempt and any(q.type != "conceptual" for q in assessment.questions):
+                    raise ValueError("Fallback set must be conceptual")
+                return [q.model_dump() for q in assessment.questions]
+            except Exception as exc:
+                logger.warning("Assessment generation attempt %s rejected: %s", attempt + 1, type(exc).__name__)
+        return []

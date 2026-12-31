@@ -51,6 +51,17 @@ class AssessmentTests(unittest.TestCase):
         self.questions[0]["expected_expression"] = "unsupported expression"
         self.assertEqual(self.generate(), [])
 
+    def test_invalid_first_set_retries_with_conceptual_only(self):
+        invalid = [dict(q) for q in self.questions]
+        invalid[0]["evidence_excerpt"] = "Invented evidence."
+        self.model.invoke.side_effect = [
+            SimpleNamespace(content=json.dumps({"questions": invalid})),
+            SimpleNamespace(content=json.dumps({"questions": self.questions})),
+        ]
+        self.assertEqual(len(self.engine.generate(self.context, "force", count=5)), 5)
+        self.assertEqual(self.model.invoke.call_count, 2)
+        self.assertIn("conceptual questions ONLY", self.model.invoke.call_args.args[0][0][1])
+
     def test_conceptual_question_cannot_have_numeric_key(self):
         self.questions[0]["expected_expression"] = "1 N"
         self.assertEqual(self.generate(), [])
