@@ -68,7 +68,7 @@ flowchart TD
     H -->|Keep learning| C
 ```
 
-The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks for 10 questions, accepts 5–10 distinct schema-valid questions, checks numerical answer-key syntax, and requires a supporting excerpt found in the supplied NCERT context. This validates the format and provenance, not the factual correctness of every generated key. A browser visibility or blur signal can cancel an active assessment.
+The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks for 10 questions, accepts 5–10 distinct schema-valid questions, checks numerical answer-key syntax, and requires a supporting excerpt found in the supplied NCERT context. This validates the format and provenance, not the factual correctness of every generated key. Browser visibility changes are best-effort local reminders, not proof of cheating; they never cancel an assessment or change its score. Question-level review is saved in the current Streamlit session and displayed only after completion.
 
 ## Project structure
 
@@ -84,5 +84,5 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 
 - Coverage depends on the PDF and the passages retrieved for a question. Retrieval filters for NCERT provenance metadata, deduplicates candidates and reranks with a configurable local cosine threshold (default 0.30), which is a provisional relevance heuristic, not factual verification. Grounding helps reduce unsupported answers, and model outputs still need review.
 - BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype, including selected mechanics and electrostatics relationships. The router validates suggested prerequisites against graph edges, retrieves separate NCERT evidence and tracks prerequisite practice separately from the main topic. Unknown relationships do not trigger prerequisite teaching.
-- Numerical grading uses restricted arithmetic, supported SI units and a relative tolerance of 0.01%; expected zero requires exact zero. Model-generated numerical keys still require review. Focus monitoring is a browser-based signal.
+- Numerical grading uses restricted arithmetic, supported SI units and a relative tolerance of 0.01%; expected zero requires exact zero. Model-generated numerical keys still require review. Focus monitoring is a browser-based reminder that may not work in every browser or survive a reload. Recent chat/model memory is bounded; progress remains session-local, not durable student storage.
 - A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.

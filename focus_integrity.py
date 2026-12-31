@@ -1,60 +1,40 @@
+"""Best-effort, local visibility reminders; no automatic cheating accusation."""
+import json
 import streamlit.components.v1 as components
 
 
-def inject_focus_integrity_detector():
-
+def focus_reminder_html(run_id: str) -> str:
+    # Only hidden-tab events; blur events also occur during normal interaction.
+    # Keep the local count if the component is re-rendered, where browser
+    # session storage is available. Do not navigate/reload the Streamlit page.
+    key = json.dumps("elenchus-visibility-" + run_id).replace("<", "\\u003c")
+    return """
+    <div id="focus-status" role="status" style="font:14px system-ui;color:#8a6b28">
+      Focus reminder: try to remain on this assessment page.
+    </div>
+    <script>
+    (() => {
+      const key = """ + key + """;
+      let count = 0;
+      try { count = Number(sessionStorage.getItem(key)) || 0; } catch (_) {}
+      const status = document.getElementById("focus-status");
+      function show() {
+        status.textContent = count
+          ? "Visibility changes detected locally: " + count + ". Your progress is preserved."
+          : "Focus reminder: try to remain on this assessment page.";
+      }
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          count += 1;
+          try { sessionStorage.setItem(key, String(count)); } catch (_) {}
+        }
+        show();
+      });
+      show();
+    })();
+    </script>
     """
-    Activates browser visibility monitoring.
 
-    This is used ONLY during the independent assessment.
-    """
 
-    components.html(
-        """
-        <script>
-
-        (function () {
-
-            function reportViolation() {
-
-                const baseUrl =
-                    window.parent.location.href
-                    .split("?")[0];
-
-                window.parent.location.href =
-                    baseUrl +
-                    "?focus_violation=true";
-
-            }
-
-            document.addEventListener(
-                "visibilitychange",
-                function () {
-
-                    if (
-                        document.visibilityState
-                        === "hidden"
-                    ) {
-
-                        reportViolation();
-                    }
-
-                }
-            );
-
-            window.addEventListener(
-                "blur",
-                function () {
-
-                    reportViolation();
-
-                }
-            );
-
-        })();
-
-        </script>
-        """,
-        height=0,
-        width=0,
-    )
+def inject_focus_integrity_detector(run_id: str):
+    components.html(focus_reminder_html(run_id), height=38)

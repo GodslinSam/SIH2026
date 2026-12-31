@@ -1,4 +1,5 @@
 import hashlib
+from uuid import uuid4
 from copy import deepcopy
 import time
 import re
@@ -26,6 +27,7 @@ from state_router import (
     app as tutor_graph,
     learning_response_generated,
 )
+from session_integrity import append_conversation, assessment_record, trim_messages
 from student_interface import (
     show_sources
 )
@@ -130,8 +132,11 @@ DEFAULTS = {
     "assessment_active":
         False,
 
-    "test_canceled":
-        False,
+    "assessment_run_id":
+        "",
+
+    "assessment_review":
+        [],
 
     "attempts":
         0,
@@ -217,22 +222,6 @@ def reset_session():
         BKTEngine()
     )
 
-    st.session_state.ocr_processor = (
-        ScratchpadOCRProcessor()
-    )
-
-    st.session_state.assessment_engine = (
-        AssessmentEngine()
-    )
-
-    st.session_state.evaluator = (
-        GroundedEvaluator()
-    )
-
-    st.session_state.retriever = (
-        NCERTRetriever()
-    )
-
     st.session_state.start_time = (
         time.time()
     )
@@ -276,28 +265,6 @@ def update_cognitive_load():
 # the graph updates the score only when the current message is evaluated.
 if st.session_state.assessment_active:
     update_cognitive_load()
-
-
-# ============================================================
-# FOCUS VIOLATION
-# ============================================================
-
-if (
-    st.query_params.get(
-        "focus_violation"
-    )
-    == "true"
-):
-
-    st.session_state.assessment_active = (
-        False
-    )
-
-    st.session_state.test_canceled = (
-        True
-    )
-
-    st.query_params.clear()
 
 
 # ============================================================
@@ -365,31 +332,31 @@ with st.sidebar:
 
 
 # ============================================================
-# ASSESSMENT CANCELED
+# COMPLETED ASSESSMENT (remains available on subsequent reruns)
 # ============================================================
 
-if st.session_state.test_canceled:
-
-    st.title(
-        "🎓 Elenchus AI"
-    )
-
-    st.error(
-        "❌ INDEPENDENT ASSESSMENT TERMINATED"
-    )
-
-    st.warning(
-        "The assessment page became hidden. "
-        "Your independent assessment attempt "
-        "has been canceled."
-    )
-
-    if st.button(
-        "Start New Learning Session"
-    ):
-
+if st.session_state.phase == "COMPLETED":
+    questions = st.session_state.assessment_questions
+    score = sum(st.session_state.assessment_results)
+    st.title("Independent assessment completed")
+    st.metric("Score", f"{score}/{len(questions)}")
+    st.metric("Final Mastery", f"{st.session_state.mastery_prob * 100:.1f}%")
+    if score == len(questions):
+        st.success("Excellent. All assessment questions were answered correctly.")
+    elif score >= len(questions) * 0.7:
+        st.info("Good performance. Review the questions that caused difficulty.")
+    else:
+        st.warning("The assessment shows that the concept needs more practice.")
+    for i, record in enumerate(st.session_state.assessment_review, start=1):
+        label = "Correct" if record["correct"] else "Needs review"
+        with st.expander(f"Question {i}: {label}"):
+            st.write(record["question"])
+            st.write("Your answer:")
+            st.write(record["answer"])
+            if record["feedback"]:
+                st.caption(record["feedback"])
+    if st.button("Start New Learning Session"):
         reset_session()
-
     st.stop()
 
 
@@ -399,18 +366,12 @@ if st.session_state.test_canceled:
 
 if st.session_state.assessment_active:
 
-    # Focus detection ONLY here.
-    inject_focus_integrity_detector()
-
-    st.title(
-        "🔒 Independent Assessment"
-    )
-
-    st.warning(
-        "Focus Integrity is active. "
-        "Do not switch tabs or leave the assessment window. "
-        "A detected focus violation cancels the attempt."
-    )
+    if not st.session_state.assessment_run_id:
+        st.session_state.assessment_run_id = uuid4().hex
+    run_id = st.session_state.assessment_run_id
+    st.title("Independent Assessment")
+    st.caption("Work independently. Browser visibility reminders are best-effort and do not prove cheating.")
+    inject_focus_integrity_detector(run_id)
 
     questions = (
         st.session_state.assessment_questions
@@ -425,55 +386,9 @@ if st.session_state.assessment_active:
     # --------------------------------------------------------
 
     if index >= len(questions):
-
-        st.session_state.assessment_active = (
-            False
-        )
-
-        st.session_state.phase = (
-            "COMPLETED"
-        )
-
-        score = sum(
-            st.session_state.assessment_results
-        )
-
-        st.success(
-            "🎉 Independent assessment completed!"
-        )
-
-        st.metric(
-            "Score",
-            f"{score}/{len(questions)}"
-        )
-
-        st.metric(
-            "Final Mastery",
-            f"{st.session_state.mastery_prob * 100:.1f}%"
-        )
-
-        if score == len(questions):
-
-            st.success(
-                "Excellent. All assessment questions "
-                "were answered correctly."
-            )
-
-        elif score >= len(questions) * 0.7:
-
-            st.info(
-                "Good performance. Review the questions "
-                "that caused difficulty before moving on."
-            )
-
-        else:
-
-            st.warning(
-                "The assessment shows that the concept "
-                "needs more practice."
-            )
-
-        st.stop()
+        st.session_state.assessment_active = False
+        st.session_state.phase = "COMPLETED"
+        st.rerun()
 
     # --------------------------------------------------------
     # CURRENT QUESTION
@@ -501,17 +416,17 @@ if st.session_state.assessment_active:
     # --------------------------------------------------------
 
     ocr_result = None
-    answer_key = f"typed_answer_{index}"
+    answer_key = f"typed_answer_{run_id}_{index}"
     if st.session_state.ocr_processor.available:
         uploaded = st.file_uploader(
             "Upload handwritten working (optional)", type=["jpg", "jpeg", "png"],
-            key=f"scratchpad_{index}",
+            key=f"scratchpad_{run_id}_{index}",
         )
         if uploaded:
             data = uploaded.getvalue()
             fingerprint = hashlib.sha256(data).hexdigest()
             cached = st.session_state.ocr_records.get(index)
-            if st.button("Read handwriting", key=f"read_ocr_{index}"):
+            if st.button("Read handwriting", key=f"read_ocr_{run_id}_{index}"):
                 try:
                     with st.spinner("Reading handwritten solution..."):
                         image_b64 = prepare_uploaded_image(data)
@@ -627,61 +542,14 @@ if st.session_state.assessment_active:
         # ====================================================
 
         if is_correct:
-
             st.session_state.consecutive_errors = 0
-
-            st.success(
-                "✓ Correct."
-            )
-
         else:
-
             st.session_state.consecutive_errors += 1
 
-            st.warning(
-                "✗ Answer recorded as incorrect."
-            )
-
-            # IMPORTANT:
-            # Don't leak the correct answer during
-            # independent assessment.
-
-            st.caption(
-                "The solution is intentionally not "
-                "revealed during the independent assessment."
-            )
-
-        # ----------------------------------------------------
-        # Optional evaluator feedback
-        # ----------------------------------------------------
-
-        if (
-            evaluation_feedback
-            and not is_correct
-        ):
-
-            st.caption(
-                evaluation_feedback
-            )
-
-        # ----------------------------------------------------
-        # OCR record
-        # ----------------------------------------------------
-
-        if ocr_result:
-
-            with st.expander(
-                "OCR Verification Record"
-            ):
-
-                st.json(
-                    ocr_result
-                )
-
-        # ----------------------------------------------------
-        # Save result
-        # ----------------------------------------------------
-
+        # Keep the review private until the assessment is complete.
+        st.session_state.assessment_review.append(assessment_record(
+            question, answer, is_correct, evaluation_feedback, ocr_result
+        ))
         st.session_state.assessment_results.append(
             is_correct
         )
@@ -740,8 +608,8 @@ for message in (
 
 user_query = st.chat_input(
 
-    "Ask about a Physics concept or problem..."
-
+    "Ask about a Physics concept or problem...",
+    max_chars=2000,
 )
 
 
@@ -982,12 +850,10 @@ if user_query:
     # CONVERSATION MEMORY
     # ========================================================
 
-    st.session_state.conversation += (
-
-        f"\nStudent: {user_query}\n"
-        f"Tutor: {bot_response}\n"
-
+    st.session_state.conversation = append_conversation(
+        st.session_state.conversation, user_query, bot_response
     )
+    st.session_state.messages = trim_messages(st.session_state.messages)
 
 # ============================================================
 # ASSESSMENT BUTTON
@@ -1105,8 +971,8 @@ if ready:
                 st.session_state.assessment_results = []
 
                 st.session_state.assessment_active = True
-
-                st.session_state.test_canceled = False
+                st.session_state.assessment_run_id = uuid4().hex
+                st.session_state.assessment_review = []
 
                 st.session_state.phase = (
                     "ASSESSMENT"
