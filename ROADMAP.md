@@ -18,6 +18,9 @@ Work on an isolated branch; each change should have its own focused commit.
 | 10 | Session integrity | Bound conversation history, persist question-level feedback and avoid presenting focus signals as cheating proof. |
 | 11 | Docs/regression | Explain limits and configuration, run offline regression tests, and document live checks. |
 | 12 | Persistent ChromaDB | Use the same Chroma engine without the discontinued cloud service; verify persistence and retrieval. |
+| 13 | Mathematical unit formats | Accept compact and equivalent electrostatic unit notation while rejecting incompatible dimensions. |
+| 14 | Assessment reliability | Retry invalid generated sets with a bounded conceptual-only fallback. |
+| 15 | Live integration | Pin tested dependencies, configure the available Groq vision model and exercise real NCERT embeddings and live services. |
 
 ## Validation
 
@@ -28,8 +31,8 @@ with authorized credentials before merging. Never commit API keys.
 
 ## Release gate
 
-The implementation commits are on `improvements/incremental-hardening`. Do not merge
-to `main` until authorized live verification is complete. Run the full regression suite,
-test the existing Groq models and persistent ChromaDB collection, verify the actual embedding
-model/ingestion, review live-generated assessments and real handwriting if OCR is enabled.
-Use `python -m scripts.live_smoke` with a private local `.env`.
+Before merging changes into `main`, run the full regression suite and test the configured
+Groq models, persistent ChromaDB collection and actual embedding model/ingestion.
+Use `python -m scripts.live_smoke` with a private local `.env`. Synthetic-image OCR verifies
+provider connectivity and transcription, not handwriting accuracy. Review representative
+handwriting and real browser/device behavior before production use.

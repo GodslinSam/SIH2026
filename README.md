@@ -28,14 +28,16 @@ You’ll need Python, a Groq API key (no Chroma API key is needed). The first in
    python -m pip install -r requirements.txt
    ```
 
+   On supported CPU-only Linux/Windows systems, install the tested CPU build of PyTorch before installing the requirements to avoid downloading GPU packages: `python -m pip install torch==2.16.0+cpu --index-url https://download.pytorch.org/whl/cpu`.
+
    In Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
 
-2. Create a `.env` file in the repository root. Replace the credential placeholders with values from your accounts. The text model below is the default in the code. Set the optional vision model to an image-capable model available in your Groq account; omit that variable to use typed assessments only.
+2. Create a `.env` file in the repository root. Replace the credential placeholders with values from your accounts. The text model below is the default in the code. The optional Qwen vision model was tested with Groq; set it to an available image-capable model, or clear that variable to use typed assessments only.
 
    ```dotenv
    GROQ_API_KEY=your_groq_api_key
    GROQ_TEXT_MODEL=openai/gpt-oss-120b
-   GROQ_VISION_MODEL=your_available_image_capable_groq_model
+   GROQ_VISION_MODEL=qwen/qwen3.8-27b
 
    CHROMA_COLLECTION=ncert_physics
    CHROMA_MIN_SIMILARITY=0.30
@@ -67,7 +69,7 @@ flowchart TD
     H -->|Keep learning| C
 ```
 
-The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks for 10 questions, accepts 5–10 distinct schema-valid questions, checks numerical answer-key syntax, and requires a supporting excerpt found in the supplied NCERT context. This validates the format and provenance, not the factual correctness of every generated key. Browser visibility changes are best-effort local reminders, not proof of cheating; they never cancel an assessment or change its score. Question-level review is saved in the current Streamlit session and displayed only after completion.
+The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks for 10 questions, accepts 5–10 distinct schema-valid questions, retries once with conceptual-only questions if the first set is invalid, checks numerical answer-key syntax, and requires a supporting excerpt found in the supplied NCERT context. This validates the format and provenance, not the factual correctness of every generated key. Browser visibility changes are best-effort local reminders, not proof of cheating; they never cancel an assessment or change its score. Question-level review is saved in the current Streamlit session and displayed only after completion.
 
 ## Project structure
 
@@ -88,10 +90,11 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 
 ## Verification before merging
 
-Use Python 3.12 (the tested Python version). Most direct dependencies are pinned to
-versions exercised in the regression environment. LangChain and Sentence Transformers
-remain unpinned until the full Groq/embedding integration is verified; this is not yet
-a complete dependency lock or vulnerability audit.
+Use Python 3.12 (the tested Python version). Direct dependencies are pinned to
+versions exercised in regression and live integration testing, including the CPU build
+of PyTorch, Sentence Transformers and ChromaDB. LangChain Core and its integration packages
+are used directly (the unused top-level `langchain` package is not required).
+This is not a complete transitive dependency lock or vulnerability audit.
 
 Copy `.env.example` to a local `.env` and provide your own service credentials.
 Never commit real keys. Run:
@@ -108,8 +111,10 @@ learning and assessment workflow, a real local Chroma collection with determinis
 test embeddings, and unit tests for BKT, mathematics, retrieval, evaluation,
 assessment and OCR. The live smoke test reads the configured persistent ChromaDB collection,
 calls Groq, and checks the configured vision model with a synthetic image if available.
-It does not ingest or modify indexed documents. A real handwriting sample, actual Sentence Transformers
-embeddings, live persistent retrieval and a browser run remain separate release gates.
+It does not ingest or modify indexed documents. The live smoke test exercises actual Sentence
+Transformers embeddings, persistent retrieval, Groq tutoring/evaluation, validated assessment
+generation and synthetic-image OCR when enabled. A representative real handwriting sample,
+manual browser/device acceptance testing and deployment verification are additional checks.
 
 Use a dedicated test collection for re-ingestion of the bundled PDF before live checks.
 Do not overwrite production collections. If OCR is intentionally disabled, typed
