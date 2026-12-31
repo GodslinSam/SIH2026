@@ -5,6 +5,7 @@ from langgraph.graph import END, StateGraph
 from bkt_engine import BKTEngine
 from cognitive_load import update_tutoring_signals
 from evaluator import GroundedEvaluator
+from prerequisite_graph import PrerequisiteGraph
 from rag_engine import NCERTRetriever
 from teaching_engine import PedagogicalEngine
 
@@ -33,6 +34,7 @@ class SessionState(
     prerequisite_needed: bool
 
     prerequisite_concept: str
+    active_prerequisite: str
 
     cognitive_load: float
 
@@ -65,6 +67,7 @@ retriever = NCERTRetriever()
 teacher = PedagogicalEngine()
 
 evaluator = GroundedEvaluator()
+prerequisites = PrerequisiteGraph()
 
 
 # ============================================================
@@ -199,6 +202,14 @@ def analyze_node(
             state["topic"], state.get("last_learning_prompt", ""),
             result.correct_enough,
         )
+
+    if phase == "PREREQUISITE_CHECK" and result.intent == "ANSWER_ATTEMPT":
+        active = state.get("active_prerequisite", "")
+        if active:
+            # Prerequisite practice is separate evidence for that concept.
+            state["bkt_engine"].observe_practice(
+                active, state.get("last_learning_prompt", ""), result.correct_enough
+            )
 
     return state
 
@@ -388,28 +399,14 @@ def route_after_analysis(
     # --------------------------------------------------------
 
     if phase == "PREREQUISITE_CHECK":
-
-        if (
-            state.get(
-                "cognitive_load",
-                0.0
-            )
-            >= 0.75
-        ):
-
+        if state.get("cognitive_load", 0.0) >= 0.75:
             return "adaptive_fallback"
-
-        if state.get(
-            "prerequisite_needed",
-            False
-        ):
-
+        if state.get("prerequisite_needed"):
             return "prerequisite"
-
-        if state["bkt_engine"].ready_for_checkpoint(state["topic"]):
-
-            return "feynman"
-
+        if state.get("active_prerequisite") and (
+            state.get("intent") != "ANSWER_ATTEMPT" or not state.get("correct_enough")
+        ):
+            return "prerequisite"
         return "socratic"
 
     # --------------------------------------------------------
@@ -513,47 +510,31 @@ def socratic_node(
     # Detect prerequisite signal
     # --------------------------------------------------------
 
-    if "PREREQUISITE_NEEDED:" in response:
-
-        prerequisite = (
-            response
-            .split(
-                "PREREQUISITE_NEEDED:",
-                1
-            )[1]
-            .strip()
-            .splitlines()[0]
+    state["active_prerequisite"] = ""
+    marker = "PREREQUISITE_NEEDED:"
+    if marker in response:
+        visible, _, suffix = response.partition(marker)
+        suggested = suffix.strip().splitlines()
+        candidate = prerequisites.validated_prerequisite(
+            state["topic"], suggested[0] if suggested else ""
         )
-
-        state[
-            "prerequisite_needed"
-        ] = True
-
-        state[
-            "prerequisite_concept"
-        ] = prerequisite
-
-        state["response"] = (
-            teacher.teach_prerequisite(
-
-                state[
-                    "ncert_context"
-                ],
-
-                prerequisite
-            )
-        )
-
-        state["phase"] = (
-            "PREREQUISITE_CHECK"
-        )
-
-    else:
-
-        state["response"] = response
-        state["phase"] = (
-            "SOCRATIC"
-        )
+        if candidate:
+            state["prerequisite_needed"] = True
+            state["prerequisite_concept"] = candidate
+            return prerequisite_node(state)
+        response = visible.strip()
+        if not response:
+            state["response"] = "I could not identify a supported prerequisite. Please ask a follow-up about the concept."
+            state["phase"] = "SOCRATIC"
+            state["prerequisite_needed"] = False
+            state["prerequisite_concept"] = ""
+            state["last_learning_prompt"] = ""
+            state["last_learning_context"] = ""
+            return state
+    state["response"] = response
+    state["phase"] = "SOCRATIC"
+    state["prerequisite_needed"] = False
+    state["prerequisite_concept"] = ""
 
     remember_learning_prompt(state)
     return state
@@ -567,32 +548,34 @@ def prerequisite_node(
     state: SessionState
 ):
 
+    candidate = state.get("prerequisite_concept") or state.get("active_prerequisite")
+    previous = state.get("active_prerequisite") or state["topic"]
     prerequisite = (
-        state.get(
-            "prerequisite_concept",
-            ""
-        )
-        .strip()
+        candidate if candidate and candidate == state.get("active_prerequisite")
+        else prerequisites.validated_prerequisite(previous, candidate or "")
     )
+    state["prerequisite_needed"] = False
+    state["prerequisite_concept"] = ""
+    if not prerequisite:
+        state["active_prerequisite"] = ""
+        return socratic_node(state)
 
-    state["response"] = (
-        teacher.teach_prerequisite(
+    retrieval = retriever.retrieve(prerequisite, k=5)
+    state["ncert_context"] = retrieval.get("context", "")
+    state["sources"] = retrieval.get("sources", [])
+    if not state["ncert_context"]:
+        state["response"] = "I could not retrieve NCERT evidence for this prerequisite. Please try again or ask about the main topic."
+        state["active_prerequisite"] = ""
+        state["phase"] = "SOCRATIC"
+        state["last_learning_prompt"] = ""
+        state["last_learning_context"] = ""
+        return state
 
-            state[
-                "ncert_context"
-            ],
-
-            prerequisite
-        )
+    state["response"] = teacher.teach_prerequisite(
+        state["ncert_context"], prerequisite
     )
-
-    state["phase"] = (
-        "PREREQUISITE_CHECK"
-    )
-
-    state[
-        "prerequisite_needed"
-    ] = False
+    state["active_prerequisite"] = prerequisite
+    state["phase"] = "PREREQUISITE_CHECK"
     remember_learning_prompt(state)
 
     return state
@@ -621,6 +604,7 @@ def adaptive_fallback_node(
 
     if learning_response_generated(state["response"]):
         state["phase"] = "ADAPTIVE_FALLBACK"
+        state["active_prerequisite"] = ""
         # Start a fresh support streak only after a simpler lesson was
         # generated, so stale overload cannot immediately re-trigger it.
         state["attempts"] = 0

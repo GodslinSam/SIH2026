@@ -110,6 +110,9 @@ DEFAULTS = {
     "prerequisite_concept":
         "",
 
+    "active_prerequisite":
+        "",
+
     "assessment_questions":
         [],
 
@@ -919,6 +922,9 @@ if user_query:
             st.session_state
             .prerequisite_concept,
 
+        "active_prerequisite":
+            st.session_state.active_prerequisite,
+
         "cognitive_load":
             st.session_state
             .cognitive_load,
@@ -1026,6 +1032,7 @@ if user_query:
             ""
         )
     )
+    st.session_state.active_prerequisite = result.get("active_prerequisite", "")
 
     # ========================================================
     # SAVE RESPONSE

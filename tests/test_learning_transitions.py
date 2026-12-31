@@ -203,6 +203,37 @@ class LearningTransitionTests(unittest.TestCase):
         self.assertEqual(self.router.route_after_analysis(self.state), "feynman")
         self.router.evaluator.evaluate_feynman.assert_not_called()
 
+    def test_prerequisite_retrieves_own_evidence_and_does_not_pollute_main_mastery(self):
+        self.state.update(topic="Explain Newton's second law", prerequisite_concept="force",
+                          prerequisite_needed=True)
+        self.router.retriever.retrieve.return_value = {
+            "context": "NCERT prerequisite evidence", "sources": [{"page": 3}]
+        }
+        self.router.teacher.teach_prerequisite.return_value = "What is force?"
+        self.router.prerequisite_node(self.state)
+        self.router.retriever.retrieve.assert_called_once_with("force", k=5)
+        self.router.teacher.teach_prerequisite.assert_called_once_with("NCERT prerequisite evidence", "force")
+        self.assertEqual(self.state["phase"], "PREREQUISITE_CHECK")
+        self.assertEqual(self.state["active_prerequisite"], "force")
+        self.router.analyze_node(self.state)
+        self.assertEqual(self.state["mastery_prob"], 0.5)
+        self.assertEqual(self.state["bkt_engine"].get_mastery("force"), 0.723)
+        self.assertEqual(self.router.route_analysis_node(self.state), "socratic")
+
+    def test_invalid_prerequisite_marker_is_not_executed(self):
+        self.state["topic"] = "projectile motion"
+        self.router.teacher.socratic.return_value = "What is velocity?\nPREREQUISITE_NEEDED: electric charge"
+        self.router.socratic_node(self.state)
+        self.assertEqual(self.state["response"], "What is velocity?")
+        self.router.retriever.retrieve.assert_not_called()
+
+    def test_prerequisite_without_evidence_never_teaches(self):
+        self.state.update(topic="Explain Newton's second law", prerequisite_concept="force")
+        self.router.retriever.retrieve.return_value = {"context": "", "sources": []}
+        self.router.prerequisite_node(self.state)
+        self.router.teacher.teach_prerequisite.assert_not_called()
+        self.assertEqual(self.state["last_learning_prompt"], "")
+
     def test_compiled_workflow_when_langgraph_installed(self):
         if not self.has_langgraph:
             self.skipTest("LangGraph not installed in this offline environment")
