@@ -85,6 +85,9 @@ DEFAULTS = {
     "conversation":
         "",
 
+    "last_learning_prompt":
+        "",
+
     "mastery_prob":
         0.50,
 
@@ -910,6 +913,9 @@ if user_query:
         "bkt_engine":
             deepcopy(st.session_state.bkt_engine),
 
+        "last_learning_prompt":
+            st.session_state.last_learning_prompt,
+
         "feynman_passed":
             st.session_state
             .feynman_passed,
@@ -951,6 +957,10 @@ if user_query:
     # next phase. Streamlit only persists/render its returned state.
     st.session_state.bkt_engine = result["bkt_engine"]
     st.session_state.mastery_prob = result["mastery_prob"]
+    st.session_state.last_learning_prompt = (
+        result.get("last_learning_prompt", "")
+        if result["phase"] == "SOCRATIC" else ""
+    )
     st.session_state.feynman_passed = result["feynman_passed"]
     st.session_state.counterfactual_passed = result["counterfactual_passed"]
 
@@ -1050,9 +1060,15 @@ counterfactual_passed = (
     st.session_state.counterfactual_passed
 )
 
+practice_ready = st.session_state.bkt_engine.ready_for_checkpoint(
+    st.session_state.topic
+)
+practice_count = st.session_state.bkt_engine.correct_practice_count(
+    st.session_state.topic
+)
 ready = (
 
-    mastery >= 0.80
+    practice_ready
 
     and feynman_passed
 
@@ -1164,7 +1180,11 @@ else:
     st.write(
         f"Mastery: "
         f"{mastery * 100:.1f}% "
-        f"{'✓' if mastery >= 0.80 else '—'}"
+        f"{'✓' if practice_ready else '—'}"
+    )
+    st.write(
+        f"Distinct correct practice prompts: {practice_count}/"
+        f"{st.session_state.bkt_engine.min_correct_practice}"
     )
 
     st.write(

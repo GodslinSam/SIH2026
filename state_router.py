@@ -39,6 +39,8 @@ class SessionState(
 
     bkt_engine: BKTEngine
 
+    last_learning_prompt: str
+
     feynman_passed: bool
 
     counterfactual_passed: bool
@@ -163,7 +165,10 @@ def analyze_node(
 
     # Update mastery before the conditional edge chooses the next lesson.
     if phase == "SOCRATIC" and result.intent == "ANSWER_ATTEMPT":
-        record_mastery(state, result.correct_enough)
+        state["mastery_prob"] = state["bkt_engine"].observe_practice(
+            state["topic"], state.get("last_learning_prompt", ""),
+            result.correct_enough,
+        )
 
     return state
 
@@ -335,13 +340,7 @@ def route_after_analysis(
 
         # Only move to Feynman after
         # sufficient mastery.
-        if (
-            state.get(
-                "mastery_prob",
-                0.50
-            )
-            >= 0.80
-        ):
+        if state["bkt_engine"].ready_for_checkpoint(state["topic"]):
 
             return "feynman"
 
@@ -370,13 +369,7 @@ def route_after_analysis(
 
             return "prerequisite"
 
-        if (
-            state.get(
-                "mastery_prob",
-                0.50
-            )
-            >= 0.80
-        ):
+        if state["bkt_engine"].ready_for_checkpoint(state["topic"]):
 
             return "feynman"
 
@@ -414,9 +407,7 @@ def route_after_analysis(
         if state.get(
             "counterfactual_passed",
             False
-        ) and state.get("feynman_passed", False) and state.get(
-            "mastery_prob", 0.50
-        ) >= 0.80:
+        ) and state.get("feynman_passed", False) and state["bkt_engine"].ready_for_checkpoint(state["topic"]):
 
             return "stop"
 
@@ -484,6 +475,8 @@ def socratic_node(
     # Detect prerequisite signal
     # --------------------------------------------------------
 
+    state["last_learning_prompt"] = ""
+
     if "PREREQUISITE_NEEDED:" in response:
 
         prerequisite = (
@@ -522,6 +515,8 @@ def socratic_node(
     else:
 
         state["response"] = response
+        if checkpoint_generated(response):
+            state["last_learning_prompt"] = response
 
         state["phase"] = (
             "SOCRATIC"

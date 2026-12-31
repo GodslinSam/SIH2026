@@ -41,6 +41,7 @@ class LearningTransitionTests(unittest.TestCase):
             "topic": "force", "student_query": "My answer",
             "ncert_context": "Force is mass times acceleration.",
             "phase": "SOCRATIC", "mastery_prob": 0.5,
+            "last_learning_prompt": "What is the net force?",
             "bkt_engine": BKTEngine(), "feynman_passed": False,
             "counterfactual_passed": False,
         }
@@ -57,9 +58,17 @@ class LearningTransitionTests(unittest.TestCase):
         self.router.teacher.feynman.return_value = "Explain force in your own words."
         self.router.teacher.counterfactual.return_value = "What if the mass doubles?"
 
+    def seed_two_correct_practice_answers(self):
+        engine = self.state["bkt_engine"]
+        engine.observe_practice("force", "Define mass.", True)
+        self.state["mastery_prob"] = engine.observe_practice(
+            "force", "Define acceleration.", True
+        )
+
     def test_mastery_updates_before_checkpoint_selection(self):
+        self.seed_two_correct_practice_answers()
         self.router.analyze_node(self.state)
-        self.assertEqual(self.state["mastery_prob"], 0.836)
+        self.assertEqual(self.state["mastery_prob"], 0.945)
         self.assertEqual(self.router.route_analysis_node(self.state), "feynman")
         self.router.feynman_node(self.state)
         self.assertEqual(self.state["phase"], "FEYNMAN")
@@ -67,12 +76,13 @@ class LearningTransitionTests(unittest.TestCase):
         self.router.evaluator.evaluate_feynman.assert_not_called()
 
     def test_checkpoints_then_ready(self):
+        self.seed_two_correct_practice_answers()
         self.router.analyze_node(self.state)
         self.router.feynman_node(self.state)
         self.router.analyze_node(self.state)
         self.assertEqual(self.router.route_analysis_node(self.state), "evaluate_checkpoint")
         self.router.evaluate_checkpoint_node(self.state)
-        self.assertEqual(self.state["mastery_prob"], 0.962)
+        self.assertEqual(self.state["mastery_prob"], 0.978)
         self.assertEqual(self.router.route_after_analysis(self.state), "counterfactual")
         self.router.counterfactual_node(self.state)
         self.assertEqual(self.state["response"], "What if the mass doubles?")
@@ -83,6 +93,16 @@ class LearningTransitionTests(unittest.TestCase):
         self.assertTrue(self.state["feynman_passed"])
         self.assertTrue(self.state["counterfactual_passed"])
         self.router.evaluator.analyze_turn.assert_called_once()
+
+    def test_one_correct_answer_cannot_unlock_checkpoint(self):
+        self.router.analyze_node(self.state)
+        self.assertEqual(self.state["mastery_prob"], 0.723)
+        self.assertEqual(self.router.route_analysis_node(self.state), "socratic")
+
+    def test_missing_socratic_prompt_does_not_change_mastery(self):
+        self.state["last_learning_prompt"] = ""
+        self.router.analyze_node(self.state)
+        self.assertEqual(self.state["mastery_prob"], 0.5)
 
     def test_doubt_does_not_change_mastery(self):
         self.router.evaluator.analyze_turn.return_value.intent = "HAS_DOUBT"
@@ -101,24 +121,26 @@ class LearningTransitionTests(unittest.TestCase):
         self.router.evaluator.evaluate_counterfactual.assert_not_called()
 
     def test_failed_checkpoint_generation_is_retried_not_graded(self):
+        self.seed_two_correct_practice_answers()
         self.router.teacher.feynman.return_value = "I could not generate a response safely because the tutoring model failed."
         self.router.analyze_node(self.state)
         self.router.feynman_node(self.state)
         self.assertEqual(self.state["phase"], "FEYNMAN_PENDING")
         self.router.analyze_node(self.state)
         self.assertEqual(self.router.route_analysis_node(self.state), "feynman")
-        self.assertEqual(self.state["mastery_prob"], 0.836)
+        self.assertEqual(self.state["mastery_prob"], 0.945)
         self.router.evaluator.evaluate_feynman.assert_not_called()
 
     def test_compiled_workflow_when_langgraph_installed(self):
         if not self.has_langgraph:
             self.skipTest("LangGraph not installed in this offline environment")
+        self.seed_two_correct_practice_answers()
         self.router.retriever.retrieve.return_value = {
             "context": self.state["ncert_context"], "sources": [],
         }
         result = self.router.app.invoke(self.state)
         self.assertEqual(result["phase"], "FEYNMAN")
-        self.assertEqual(result["mastery_prob"], 0.836)
+        self.assertEqual(result["mastery_prob"], 0.945)
         self.assertEqual(result["response"], "Explain force in your own words.")
 
 
