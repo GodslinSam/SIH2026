@@ -131,6 +131,29 @@ class LearningTransitionTests(unittest.TestCase):
         self.assertEqual(self.state["mastery_prob"], 0.945)
         self.router.evaluator.evaluate_feynman.assert_not_called()
 
+    def test_third_incorrect_answer_routes_to_adaptive_fallback(self):
+        self.state.update(attempts=2, consecutive_errors=2, repeated_hints=0,
+                          response_elapsed_seconds=5)
+        self.router.evaluator.analyze_turn.return_value.correct_enough = False
+        self.router.analyze_node(self.state)
+        self.assertEqual(self.state["consecutive_errors"], 3)
+        self.assertGreaterEqual(self.state["cognitive_load"], 0.75)
+        self.assertEqual(self.router.route_analysis_node(self.state), "adaptive_fallback")
+        self.router.teacher.adaptive_fallback.return_value = "Let's start with a simpler question."
+        self.router.adaptive_fallback_node(self.state)
+        self.assertEqual(self.state["phase"], "ADAPTIVE_FALLBACK")
+        self.assertEqual(self.state["consecutive_errors"], 0)
+        self.assertEqual(self.state["cognitive_load"], 0.0)
+
+    def test_failed_fallback_keeps_counters_and_phase(self):
+        self.state.update(attempts=3, consecutive_errors=3, cognitive_load=0.75)
+        self.router.teacher.adaptive_fallback.return_value = (
+            "I could not generate a response safely because the tutoring model failed."
+        )
+        self.router.adaptive_fallback_node(self.state)
+        self.assertEqual(self.state["phase"], "SOCRATIC")
+        self.assertEqual(self.state["consecutive_errors"], 3)
+
     def test_compiled_workflow_when_langgraph_installed(self):
         if not self.has_langgraph:
             self.skipTest("LangGraph not installed in this offline environment")

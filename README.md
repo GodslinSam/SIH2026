@@ -10,7 +10,7 @@ Elenchus AI helps students work through Physics concepts by explaining their rea
 
 - Retrieves NCERT passages from Chroma Cloud and displays their filenames and page numbers when available.
 - Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and model-generated evaluations.
-- Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session also tracks a cognitive-load heuristic based on time, attempts, errors, and hints.
+- Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session tracks a nonclinical learning-struggle heuristic based on the time since the last tutor prompt, incorrect attempts and explicit hint requests. Three consecutive errors or three hint requests can trigger a simpler lesson even if responses are fast; a correct response or successful support resets the struggle streak.
 - Requires **80% estimated mastery and three distinct correctly answered Socratic prompts** before the Feynman checkpoint. Unlocks independent assessment after both checkpoints pass and that mastery requirement is met. The Feynman checkpoint asks the student to explain in their own words. The counterfactual checkpoint asks what would change under different assumptions.
 - Accepts typed answers or photos of handwritten work during the assessment. Groq vision transcribes the image, SymPy checks numerical answers, and a Groq text model evaluates conceptual answers.
 

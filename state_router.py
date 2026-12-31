@@ -3,6 +3,7 @@ from typing import Literal, TypedDict
 from langgraph.graph import END, StateGraph
 
 from bkt_engine import BKTEngine
+from cognitive_load import update_tutoring_signals
 from evaluator import GroundedEvaluator
 from rag_engine import NCERTRetriever
 from teaching_engine import PedagogicalEngine
@@ -34,6 +35,11 @@ class SessionState(
     prerequisite_concept: str
 
     cognitive_load: float
+
+    attempts: int
+    consecutive_errors: int
+    repeated_hints: int
+    response_elapsed_seconds: float
 
     mastery_prob: float
 
@@ -162,6 +168,18 @@ def analyze_node(
     state["correct_enough"] = (
         result.correct_enough
     )
+
+    # Update the struggle heuristic using this turn's evaluation before
+    # routing. A normal doubt is not an incorrect answer.
+    if result.intent in {"ANSWER_ATTEMPT", "HAS_DOUBT", "READY"}:
+        state.update(update_tutoring_signals(
+            attempts=state.get("attempts", 0),
+            consecutive_errors=state.get("consecutive_errors", 0),
+            repeated_hints=state.get("repeated_hints", 0),
+            elapsed_seconds=state.get("response_elapsed_seconds", 0.0),
+            intent=result.intent, correct=result.correct_enough,
+            student_message=state.get("student_query", ""),
+        ))
 
     # Update mastery before the conditional edge chooses the next lesson.
     if phase == "SOCRATIC" and result.intent == "ANSWER_ATTEMPT":
@@ -515,7 +533,7 @@ def socratic_node(
     else:
 
         state["response"] = response
-        if checkpoint_generated(response):
+        if learning_response_generated(response):
             state["last_learning_prompt"] = response
 
         state["phase"] = (
@@ -584,9 +602,14 @@ def adaptive_fallback_node(
         )
     )
 
-    state["phase"] = (
-        "ADAPTIVE_FALLBACK"
-    )
+    if learning_response_generated(state["response"]):
+        state["phase"] = "ADAPTIVE_FALLBACK"
+        # Start a fresh support streak only after a simpler lesson was
+        # generated, so stale overload cannot immediately re-trigger it.
+        state["attempts"] = 0
+        state["consecutive_errors"] = 0
+        state["repeated_hints"] = 0
+        state["cognitive_load"] = 0.0
 
     return state
 
@@ -595,7 +618,7 @@ def adaptive_fallback_node(
 # FEYNMAN
 # ============================================================
 
-def checkpoint_generated(response: str) -> bool:
+def learning_response_generated(response: str) -> bool:
     """Recognize the teaching engine's failure response, not a question."""
     return bool(response and response.strip()) and not response.startswith(
         "I could not generate a response safely"
@@ -619,7 +642,7 @@ def feynman_node(
         )
     )
 
-    if checkpoint_generated(state["response"]):
+    if learning_response_generated(state["response"]):
         state["phase"] = "FEYNMAN"
     else:
         state["phase"] = "FEYNMAN_PENDING"
@@ -652,7 +675,7 @@ def counterfactual_node(
         )
     )
 
-    if checkpoint_generated(state["response"]):
+    if learning_response_generated(state["response"]):
         state["phase"] = "COUNTERFACTUAL"
     else:
         state["phase"] = "COUNTERFACTUAL_PENDING"

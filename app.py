@@ -24,7 +24,8 @@ from rag_engine import (
     NCERTRetriever
 )
 from state_router import (
-    app as tutor_graph
+    app as tutor_graph,
+    learning_response_generated,
 )
 from student_interface import (
     show_sources
@@ -132,6 +133,9 @@ DEFAULTS = {
 
     "start_time":
         time.time(),
+
+    "prompt_started_at":
+        None,
 
     "assessment_generated":
         False,
@@ -257,7 +261,10 @@ def update_cognitive_load():
     )
 
 
-update_cognitive_load()
+# Assessment activity is separate from tutoring adaptation. During tutoring,
+# the graph updates the score only when the current message is evaluated.
+if st.session_state.assessment_active:
+    update_cognitive_load()
 
 
 # ============================================================
@@ -307,12 +314,11 @@ with st.sidebar:
         )
     )
 
-    st.metric(
-
-        "Cognitive Load",
-
-        f"{st.session_state.cognitive_load:.2f}"
-
+    load_placeholder = st.empty()
+    load_placeholder.metric(
+        "Learning Struggle Signal",
+        f"{st.session_state.cognitive_load:.2f}",
+        help="Heuristic based on response time, incorrect attempts and hint requests; not a clinical measure.",
     )
 
     st.write(
@@ -519,8 +525,6 @@ if st.session_state.assessment_active:
 
     ):
 
-        st.session_state.attempts += 1
-
         answer = (
             typed_answer
             .strip()
@@ -621,6 +625,7 @@ if st.session_state.assessment_active:
         # EVALUATION
         # ====================================================
 
+        st.session_state.attempts += 1
         is_correct = False
 
         evaluation_feedback = ""
@@ -775,6 +780,8 @@ if st.session_state.assessment_active:
         )
 
         st.session_state.assessment_index += 1
+        st.session_state.start_time = time.time()
+        st.session_state.attempts = 0
 
         st.rerun()
 
@@ -874,6 +881,11 @@ if user_query:
     # Graph input
     # --------------------------------------------------------
 
+    prompt_started_at = st.session_state.prompt_started_at
+    response_elapsed = (
+        max(0.0, time.monotonic() - prompt_started_at)
+        if prompt_started_at is not None else 0.0
+    )
     inputs = {
 
         "student_query":
@@ -905,6 +917,11 @@ if user_query:
         "cognitive_load":
             st.session_state
             .cognitive_load,
+
+        "attempts": st.session_state.attempts,
+        "consecutive_errors": st.session_state.consecutive_errors,
+        "repeated_hints": st.session_state.repeated_hints,
+        "response_elapsed_seconds": response_elapsed,
 
         "mastery_prob":
             st.session_state
@@ -963,6 +980,12 @@ if user_query:
     )
     st.session_state.feynman_passed = result["feynman_passed"]
     st.session_state.counterfactual_passed = result["counterfactual_passed"]
+    for key in ("attempts", "consecutive_errors", "repeated_hints", "cognitive_load"):
+        st.session_state[key] = result[key]
+    load_placeholder.metric(
+        "Learning Struggle Signal", f"{st.session_state.cognitive_load:.2f}",
+        help="Heuristic based on response time, incorrect attempts and hint requests; not a clinical measure.",
+    )
 
     mastery_placeholder.metric(
         "Concept Mastery P(L)",
@@ -1015,6 +1038,18 @@ if user_query:
             render_response(
                 bot_response
             )
+
+        # Measure the student's time from the displayed tutor prompt, not
+        # session start or time spent waiting for retrieval/model generation.
+        if (
+            result.get("ncert_context")
+            and result["phase"] in {
+                "TEACH", "SOCRATIC", "PREREQUISITE_CHECK", "ADAPTIVE_FALLBACK",
+                "FEYNMAN", "COUNTERFACTUAL",
+            }
+            and learning_response_generated(bot_response)
+        ):
+            st.session_state.prompt_started_at = time.monotonic()
 
     # ========================================================
     # SOURCES
@@ -1166,6 +1201,8 @@ if ready:
                 st.session_state.attempts = 0
 
                 st.session_state.consecutive_errors = 0
+                st.session_state.repeated_hints = 0
+                st.session_state.cognitive_load = 0.0
 
                 st.rerun()
 
