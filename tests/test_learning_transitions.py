@@ -42,18 +42,19 @@ class LearningTransitionTests(unittest.TestCase):
             "ncert_context": "Force is mass times acceleration.",
             "phase": "SOCRATIC", "mastery_prob": 0.5,
             "last_learning_prompt": "What is the net force?",
+            "last_learning_context": "NCERT evidence for the previous question.",
             "bkt_engine": BKTEngine(), "feynman_passed": False,
             "counterfactual_passed": False,
         }
         self.router.evaluator.analyze_turn.return_value = SimpleNamespace(
             intent="ANSWER_ATTEMPT", prerequisite_needed=False,
-            prerequisite_concept="", correct_enough=True,
+            prerequisite_concept="", correct_enough=True, status="ok",
         )
         self.router.evaluator.evaluate_feynman.return_value = SimpleNamespace(
-            passed=True, confidence=0.9,
+            passed=True, confidence=0.9, status="ok",
         )
         self.router.evaluator.evaluate_counterfactual.return_value = SimpleNamespace(
-            passed=True, confidence=0.9,
+            passed=True, confidence=0.9, status="ok",
         )
         self.router.teacher.feynman.return_value = "Explain force in your own words."
         self.router.teacher.counterfactual.return_value = "What if the mass doubles?"
@@ -153,6 +154,54 @@ class LearningTransitionTests(unittest.TestCase):
         self.router.adaptive_fallback_node(self.state)
         self.assertEqual(self.state["phase"], "SOCRATIC")
         self.assertEqual(self.state["consecutive_errors"], 3)
+
+    def test_socratic_evaluation_uses_original_question_and_context(self):
+        self.router.analyze_node(self.state)
+        self.router.evaluator.analyze_turn.assert_called_once_with(
+            "NCERT evidence for the previous question.", "force", "SOCRATIC",
+            "My answer", question="What is the net force?",
+        )
+
+    def test_failed_socratic_evaluation_preserves_progress(self):
+        self.state.update(attempts=2, consecutive_errors=2, cognitive_load=0.6)
+        self.router.evaluator.analyze_turn.return_value.status = "unavailable"
+        self.router.analyze_node(self.state)
+        self.assertEqual(self.state["mastery_prob"], 0.5)
+        self.assertEqual(self.state["consecutive_errors"], 2)
+        self.assertEqual(self.router.route_analysis_node(self.state), "stop")
+        self.router.stop_node(self.state)
+        self.assertEqual(self.state["phase"], "SOCRATIC")
+        self.assertEqual(self.state["last_learning_prompt"], "What is the net force?")
+        self.assertIn("unchanged", self.state["response"])
+
+    def test_counterfactual_uncertainty_preserves_checkpoint_and_mastery(self):
+        self.seed_two_correct_practice_answers()
+        self.router.analyze_node(self.state)
+        self.router.feynman_node(self.state)
+        self.router.evaluate_checkpoint_node(self.state)
+        self.router.counterfactual_node(self.state)
+        before = self.state["mastery_prob"]
+        self.state["ncert_context"] = "New unrelated retrieval"
+        self.router.evaluator.evaluate_counterfactual.return_value.status = "uncertain"
+        self.router.evaluate_checkpoint_node(self.state)
+        self.router.evaluator.evaluate_counterfactual.assert_called_once_with(
+            "Force is mass times acceleration.", "force", "My answer",
+            question="What if the mass doubles?",
+        )
+        self.assertEqual(self.state["mastery_prob"], before)
+        self.assertTrue(self.state["feynman_passed"])
+        self.assertFalse(self.state["counterfactual_passed"])
+        self.assertEqual(self.router.route_after_analysis(self.state), "stop")
+        self.router.stop_node(self.state)
+        self.assertEqual(self.state["phase"], "COUNTERFACTUAL")
+        self.assertEqual(self.state["last_learning_prompt"], "What if the mass doubles?")
+
+    def test_missing_checkpoint_question_regenerates_instead_of_grading(self):
+        self.state.update(phase="FEYNMAN", last_learning_prompt="")
+        self.router.evaluate_checkpoint_node(self.state)
+        self.assertEqual(self.state["phase"], "FEYNMAN_PENDING")
+        self.assertEqual(self.router.route_after_analysis(self.state), "feynman")
+        self.router.evaluator.evaluate_feynman.assert_not_called()
 
     def test_compiled_workflow_when_langgraph_installed(self):
         if not self.has_langgraph:

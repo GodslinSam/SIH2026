@@ -9,7 +9,7 @@ Elenchus AI helps students work through Physics concepts by explaining their rea
 ## What the tutor does
 
 - Retrieves NCERT passages from Chroma Cloud and displays their filenames and page numbers when available.
-- Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and model-generated evaluations.
+- Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and strictly validated model-generated evaluations. Tutoring and checkpoint grading receive the preceding tutor prompt and its supporting NCERT passages. Uncertain, malformed or failed evaluations leave mastery and assessment progress unchanged.
 - Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session tracks a nonclinical learning-struggle heuristic based on the time since the last tutor prompt, incorrect attempts and explicit hint requests. Three consecutive errors or three hint requests can trigger a simpler lesson even if responses are fast; a correct response or successful support resets the struggle streak.
 - Requires **80% estimated mastery and three distinct correctly answered Socratic prompts** before the Feynman checkpoint. Unlocks independent assessment after both checkpoints pass and that mastery requirement is met. The Feynman checkpoint asks the student to explain in their own words. The counterfactual checkpoint asks what would change under different assumptions.
 - Accepts typed answers or photos of handwritten work during the assessment. Groq vision transcribes the image, SymPy checks numerical answers, and a Groq text model evaluates conceptual answers.
@@ -82,6 +82,6 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 ## Prototype limits
 
 - Coverage depends on the PDF and the passages retrieved for a question. Grounding helps reduce unsupported answers, and model outputs still need review.
-- BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported. The prerequisite graph is a small hand-authored prototype. The current lesson router uses prerequisite signals from the evaluation flow.
+- BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype. The current lesson router uses prerequisite signals from the evaluation flow.
 - Numerical grading uses a tight absolute tolerance, so rounding can affect the result. Focus monitoring is a browser-based signal.
 - A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.

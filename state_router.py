@@ -46,6 +46,8 @@ class SessionState(
     bkt_engine: BKTEngine
 
     last_learning_prompt: str
+    last_learning_context: str
+    evaluation_status: str
 
     feynman_passed: bool
 
@@ -117,6 +119,8 @@ def analyze_node(
         "INITIAL"
     )
 
+    state["evaluation_status"] = "ok"
+
     # No evidence can be evaluated if retrieval failed. Checkpoint
     # responses are evaluated by their dedicated node, not twice.
     if not state.get("ncert_context") or phase in {
@@ -135,12 +139,15 @@ def analyze_node(
 
         return state
 
+    # A generation failure or an old session without a saved question
+    # cannot provide an identifiable answer attempt. Generate a new prompt.
+    if not state.get("last_learning_prompt") or not state.get("last_learning_context"):
+        state["intent"] = "OTHER"
+        return state
+
     result = evaluator.analyze_turn(
 
-        state.get(
-            "ncert_context",
-            ""
-        ),
+        state["last_learning_context"],
 
         state.get(
             "topic",
@@ -153,7 +160,12 @@ def analyze_node(
             "student_query",
             ""
         ),
+        question=state["last_learning_prompt"],
     )
+
+    state["evaluation_status"] = result.status
+    if result.status != "ok":
+        return state
 
     state["intent"] = result.intent
 
@@ -212,14 +224,17 @@ def evaluate_checkpoint_node(
     if not state.get("ncert_context"):
         return state
 
+    if phase in {"FEYNMAN", "COUNTERFACTUAL"} and (
+        not state.get("last_learning_prompt") or not state.get("last_learning_context")
+    ):
+        state["phase"] = phase + "_PENDING"
+        return state
+
     if phase == "FEYNMAN":
 
         result = evaluator.evaluate_feynman(
 
-            state.get(
-                "ncert_context",
-                ""
-            ),
+            state["last_learning_context"],
 
             state.get(
                 "topic",
@@ -230,12 +245,14 @@ def evaluate_checkpoint_node(
                 "student_query",
                 ""
             ),
+            question=state["last_learning_prompt"],
         )
 
-        state["feynman_passed"] = (
-            result.passed
-            and result.confidence >= 0.60
-        )
+        state["evaluation_status"] = result.status
+        if result.status != "ok":
+            return state
+
+        state["feynman_passed"] = result.passed
         # A new Feynman attempt invalidates any earlier counterfactual pass.
         state["counterfactual_passed"] = False
         record_mastery(state, state["feynman_passed"])
@@ -244,10 +261,7 @@ def evaluate_checkpoint_node(
 
         result = evaluator.evaluate_counterfactual(
 
-            state.get(
-                "ncert_context",
-                ""
-            ),
+            state["last_learning_context"],
 
             state.get(
                 "topic",
@@ -258,12 +272,14 @@ def evaluate_checkpoint_node(
                 "student_query",
                 ""
             ),
+            question=state["last_learning_prompt"],
         )
 
-        state["counterfactual_passed"] = (
-            result.passed
-            and result.confidence >= 0.60
-        )
+        state["evaluation_status"] = result.status
+        if result.status != "ok":
+            return state
+
+        state["counterfactual_passed"] = result.passed
         record_mastery(state, state["counterfactual_passed"])
 
     return state
@@ -301,6 +317,9 @@ def route_after_analysis(
         return "stop"
 
     # --------------------------------------------------------
+    if state.get("evaluation_status", "ok") != "ok":
+        return "stop"
+
     # A model failure while generating a checkpoint must not turn the
     # student's next message into an answer to a question they never saw.
     if phase == "FEYNMAN_PENDING":
@@ -456,6 +475,7 @@ def teach_node(
     )
 
     state["phase"] = "TEACH"
+    remember_learning_prompt(state)
 
     return state
 
@@ -492,8 +512,6 @@ def socratic_node(
     # --------------------------------------------------------
     # Detect prerequisite signal
     # --------------------------------------------------------
-
-    state["last_learning_prompt"] = ""
 
     if "PREREQUISITE_NEEDED:" in response:
 
@@ -533,13 +551,11 @@ def socratic_node(
     else:
 
         state["response"] = response
-        if learning_response_generated(response):
-            state["last_learning_prompt"] = response
-
         state["phase"] = (
             "SOCRATIC"
         )
 
+    remember_learning_prompt(state)
     return state
 
 
@@ -577,6 +593,7 @@ def prerequisite_node(
     state[
         "prerequisite_needed"
     ] = False
+    remember_learning_prompt(state)
 
     return state
 
@@ -611,6 +628,7 @@ def adaptive_fallback_node(
         state["repeated_hints"] = 0
         state["cognitive_load"] = 0.0
 
+    remember_learning_prompt(state)
     return state
 
 
@@ -623,6 +641,17 @@ def learning_response_generated(response: str) -> bool:
     return bool(response and response.strip()) and not response.startswith(
         "I could not generate a response safely"
     ) and not response.startswith("I do not have enough verified NCERT context")
+
+
+def remember_learning_prompt(state: SessionState):
+    """Pair each displayed challenge with the evidence used to generate it."""
+    response = state.get("response", "")
+    if learning_response_generated(response):
+        state["last_learning_prompt"] = response
+        state["last_learning_context"] = state.get("ncert_context", "")
+    else:
+        state["last_learning_prompt"] = ""
+        state["last_learning_context"] = ""
 
 
 def feynman_node(
@@ -642,6 +671,7 @@ def feynman_node(
         )
     )
 
+    remember_learning_prompt(state)
     if learning_response_generated(state["response"]):
         state["phase"] = "FEYNMAN"
     else:
@@ -675,6 +705,7 @@ def counterfactual_node(
         )
     )
 
+    remember_learning_prompt(state)
     if learning_response_generated(state["response"]):
         state["phase"] = "COUNTERFACTUAL"
     else:
@@ -703,6 +734,13 @@ def stop_node(
             "I could not retrieve enough "
             "verified NCERT context for this request. "
             "I will not invent an answer."
+        )
+
+    elif state.get("evaluation_status", "ok") != "ok":
+        state["response"] = (
+            "I could not reliably evaluate your answer to the previous question. "
+            "Your mastery and checkpoint progress are unchanged. "
+            "Please try submitting your answer again or clarify your reasoning."
         )
 
     elif (

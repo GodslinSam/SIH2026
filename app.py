@@ -89,6 +89,9 @@ DEFAULTS = {
     "last_learning_prompt":
         "",
 
+    "last_learning_context":
+        "",
+
     "mastery_prob":
         0.50,
 
@@ -625,7 +628,6 @@ if st.session_state.assessment_active:
         # EVALUATION
         # ====================================================
 
-        st.session_state.attempts += 1
         is_correct = False
 
         evaluation_feedback = ""
@@ -687,12 +689,14 @@ if st.session_state.assessment_active:
                 )
             )
 
-            is_correct = (
-                evaluation.correct
-                and
-                evaluation.confidence
-                >= 0.60
-            )
+            if evaluation.status != "ok":
+                st.warning(
+                    "This answer could not be reliably evaluated. "
+                    "Please retry the same question. Your score and mastery are unchanged."
+                )
+                st.stop()
+
+            is_correct = evaluation.correct
 
             evaluation_feedback = (
                 evaluation.feedback
@@ -702,6 +706,7 @@ if st.session_state.assessment_active:
         # BKT
         # ====================================================
 
+        st.session_state.attempts += 1
         st.session_state.mastery_prob = (
 
             st.session_state
@@ -933,6 +938,11 @@ if user_query:
         "last_learning_prompt":
             st.session_state.last_learning_prompt,
 
+        "last_learning_context":
+            st.session_state.last_learning_context,
+
+        "evaluation_status": "ok",
+
         "feynman_passed":
             st.session_state
             .feynman_passed,
@@ -974,10 +984,8 @@ if user_query:
     # next phase. Streamlit only persists/render its returned state.
     st.session_state.bkt_engine = result["bkt_engine"]
     st.session_state.mastery_prob = result["mastery_prob"]
-    st.session_state.last_learning_prompt = (
-        result.get("last_learning_prompt", "")
-        if result["phase"] == "SOCRATIC" else ""
-    )
+    st.session_state.last_learning_prompt = result.get("last_learning_prompt", "")
+    st.session_state.last_learning_context = result.get("last_learning_context", "")
     st.session_state.feynman_passed = result["feynman_passed"]
     st.session_state.counterfactual_passed = result["counterfactual_passed"]
     for key in ("attempts", "consecutive_errors", "repeated_hints", "cognitive_load"):
@@ -1043,6 +1051,8 @@ if user_query:
         # session start or time spent waiting for retrieval/model generation.
         if (
             result.get("ncert_context")
+            and result.get("evaluation_status", "ok") == "ok"
+            and bot_response == result.get("last_learning_prompt")
             and result["phase"] in {
                 "TEACH", "SOCRATIC", "PREREQUISITE_CHECK", "ADAPTIVE_FALLBACK",
                 "FEYNMAN", "COUNTERFACTUAL",
