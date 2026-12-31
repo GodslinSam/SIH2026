@@ -1,11 +1,9 @@
-import base64
+import hashlib
 from copy import deepcopy
-import io
 import time
 import re
 import streamlit as st
 from dotenv import load_dotenv
-from PIL import Image
 
 from assessment_engine import AssessmentEngine
 from bkt_engine import BKTEngine
@@ -18,7 +16,8 @@ from math_verifier import (
     verify_numeric_answer
 )
 from ocr_processor import (
-    ScratchpadOCRProcessor
+    ScratchpadOCRProcessor,
+    prepare_uploaded_image,
 )
 from rag_engine import (
     NCERTRetriever
@@ -115,6 +114,12 @@ DEFAULTS = {
 
     "assessment_questions":
         [],
+
+    "assessment_context":
+        "",
+
+    "ocr_records":
+        {},
 
     "assessment_index":
         0,
@@ -495,124 +500,45 @@ if st.session_state.assessment_active:
     # ANSWER
     # --------------------------------------------------------
 
-    uploaded = st.file_uploader(
-
-        "Upload handwritten working",
-
-        type=[
-            "jpg",
-            "jpeg",
-            "png"
-        ],
-
-        key=f"scratchpad_{index}"
-
-    )
+    ocr_result = None
+    answer_key = f"typed_answer_{index}"
+    if st.session_state.ocr_processor.available:
+        uploaded = st.file_uploader(
+            "Upload handwritten working (optional)", type=["jpg", "jpeg", "png"],
+            key=f"scratchpad_{index}",
+        )
+        if uploaded:
+            data = uploaded.getvalue()
+            fingerprint = hashlib.sha256(data).hexdigest()
+            cached = st.session_state.ocr_records.get(index)
+            if st.button("Read handwriting", key=f"read_ocr_{index}"):
+                try:
+                    with st.spinner("Reading handwritten solution..."):
+                        image_b64 = prepare_uploaded_image(data)
+                        result = st.session_state.ocr_processor.process_scratchpad_image(image_b64)
+                    st.session_state.ocr_records[index] = {"fingerprint": fingerprint, "result": result}
+                    if result["status"] == "success":
+                        # This button runs before the text widget is created.
+                        # The student can review/edit the proposed transcription.
+                        st.session_state[answer_key] = result["final_expression"]
+                except Exception:
+                    st.warning("Could not read this image. Use a smaller valid PNG/JPEG or type your answer.")
+            cached = st.session_state.ocr_records.get(index)
+            if cached and cached["fingerprint"] == fingerprint:
+                ocr_result = cached["result"]
+                if ocr_result["status"] == "success":
+                    st.info("Review the transcribed answer below, edit if necessary, then submit.")
+                else:
+                    st.warning("Handwriting could not be reliably transcribed. Please type the answer yourself.")
+    else:
+        st.caption("Handwriting OCR is not configured. Typed assessment answers remain available.")
 
     typed_answer = st.text_area(
-
-        "Or enter your final answer",
-
-        key=f"typed_answer_{index}",
-
-        height=100
-
+        "Your final answer", key=answer_key, height=100,
     )
 
-    # --------------------------------------------------------
-    # SUBMIT
-    # --------------------------------------------------------
-
-    if st.button(
-
-        "Submit Answer",
-
-        type="primary"
-
-    ):
-
-        answer = (
-            typed_answer
-            .strip()
-        )
-
-        ocr_result = None
-
-        # ====================================================
-        # OCR
-        # ====================================================
-
-        if uploaded:
-
-            try:
-
-                image = (
-                    Image
-                    .open(uploaded)
-                    .convert("RGB")
-                )
-
-                buffer = (
-                    io.BytesIO()
-                )
-
-                image.save(
-                    buffer,
-                    format="JPEG"
-                )
-
-                image_b64 = (
-                    base64.b64encode(
-                        buffer.getvalue()
-                    )
-                    .decode("utf-8")
-                )
-
-                with st.spinner(
-                    "Reading handwritten solution..."
-                ):
-
-                    ocr_result = (
-                        st.session_state
-                        .ocr_processor
-                        .process_scratchpad_image(
-                            image_b64
-                        )
-                    )
-
-                if (
-                    ocr_result["status"]
-                    == "success"
-                ):
-
-                    ocr_confidence = (
-                        ocr_result[
-                            "confidence"
-                        ]
-                    )
-
-                    if ocr_confidence >= 0.60:
-
-                        answer = (
-                            ocr_result[
-                                "final_expression"
-                            ]
-                            or answer
-                        )
-
-                    else:
-
-                        st.warning(
-                            "The handwriting OCR confidence "
-                            "is too low to safely use the "
-                            "transcription as an answer."
-                        )
-
-            except Exception as exc:
-
-                st.error(
-                    f"Could not process image: {exc}"
-                )
+    if st.button("Submit Answer", type="primary"):
+        answer = typed_answer.strip()
 
         # ====================================================
         # EMPTY ANSWER
@@ -639,9 +565,7 @@ if st.session_state.assessment_active:
         # NUMERICAL
         # ----------------------------------------------------
 
-        if question.get(
-            "expected_expression"
-        ):
+        if question["type"] == "numerical":
 
             is_correct = (
                 verify_numeric_answer(
@@ -660,36 +584,11 @@ if st.session_state.assessment_active:
 
         else:
 
-            retrieval = (
-                st.session_state
-                .retriever
-                .retrieve(
-
-                    question[
-                        "question"
-                    ],
-
-                    k=5
-
-                )
-            )
-
-            evaluation = (
-                st.session_state
-                .evaluator
-                .evaluate_assessment_answer(
-
-                    retrieval[
-                        "context"
-                    ],
-
-                    question[
-                        "question"
-                    ],
-
-                    answer
-
-                )
+            # Judge conceptual answers with the same context that generated
+            # the assessment, not a potentially different subsequent retrieval.
+            evaluation = st.session_state.evaluator.evaluate_assessment_answer(
+                st.session_state.assessment_context,
+                question["question"], answer,
             )
 
             if evaluation.status != "ok":
@@ -1137,7 +1036,7 @@ if ready:
     )
 
     if st.button(
-        "🚀 Start 10-Question Assessment",
+        "🚀 Start Assessment (5–10 questions)",
         type="primary"
     ):
 
@@ -1190,7 +1089,7 @@ if ready:
                 st.error(
                     "The assessment could not be generated "
                     "safely from the verified curriculum. "
-                    "No unsupported questions will be created."
+                    "Please retry when enough relevant curriculum evidence is available."
                 )
 
             else:
@@ -1199,6 +1098,8 @@ if ready:
                     questions
                 )
 
+                st.session_state.assessment_context = retrieval["context"]
+                st.session_state.ocr_records = {}
                 st.session_state.assessment_index = 0
 
                 st.session_state.assessment_results = []

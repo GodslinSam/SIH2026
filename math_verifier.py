@@ -7,13 +7,20 @@ import re
 import sympy as sp
 
 
-# Dimensions are (mass, length, time); scale converts to SI.
+# Dimensions are (mass, length, time, electric charge); scales convert to SI.
 _UNITS = {
-    "kg": ((1, 0, 0), 1), "g": ((1, 0, 0), 0.001),
-    "m": ((0, 1, 0), 1), "cm": ((0, 1, 0), 0.01),
-    "km": ((0, 1, 0), 1000), "s": ((0, 0, 1), 1),
-    "m/s": ((0, 1, -1), 1), "m/s^2": ((0, 1, -2), 1),
-    "N": ((1, 1, -2), 1), "J": ((1, 2, -2), 1),
+    "kg": ((1, 0, 0, 0), 1), "g": ((1, 0, 0, 0), 0.001),
+    "m": ((0, 1, 0, 0), 1), "cm": ((0, 1, 0, 0), 0.01),
+    "km": ((0, 1, 0, 0), 1000), "s": ((0, 0, 1, 0), 1),
+    "m/s": ((0, 1, -1, 0), 1), "m/s^2": ((0, 1, -2, 0), 1),
+    "N": ((1, 1, -2, 0), 1), "J": ((1, 2, -2, 0), 1),
+    "C": ((0, 0, 0, 1), 1), "uC": ((0, 0, 0, 1), 1e-6),
+    "nC": ((0, 0, 0, 1), 1e-9), "mC": ((0, 0, 0, 1), 1e-3),
+    "V": ((1, 2, -2, -1), 1), "J/C": ((1, 2, -2, -1), 1),
+    "N/C": ((1, 1, -2, -1), 1), "V/m": ((1, 1, -2, -1), 1),
+    "F": ((-1, -2, 2, 2), 1), "uF": ((-1, -2, 2, 2), 1e-6),
+    "C/m^2": ((0, -2, 0, 1), 1), "N*m^2/C^2": ((1, 3, -2, -2), 1),
+    "N*m^2/C": ((1, 3, -2, -1), 1),
 }
 _UNIT_PATTERN = re.compile(
     r"\s+(" + "|".join(re.escape(x) for x in sorted(_UNITS, key=len, reverse=True)) + r")$"
@@ -22,7 +29,7 @@ _SYMBOL = re.compile(r"[A-Za-z][A-Za-z0-9]{0,15}\Z")
 
 
 def _split_unit(expression):
-    expression = expression.strip().replace("²", "^2").replace("**2", "^2")
+    expression = expression.strip().replace("²", "^2").replace("**2", "^2").replace("μ", "u").replace("µ", "u").replace("·", "*")
     match = _UNIT_PATTERN.search(expression)
     if match:
         return expression[:match.start()].strip(), _UNITS[match.group(1)]
@@ -107,6 +114,9 @@ def verify_numeric_answer(student_expr: str, expected_expr: str) -> bool:
         # Allow recognized student units in that case, comparing values as supplied.
         if not (student.is_real and expected.is_real):
             return False
-        return math.isclose(float(student), float(expected), rel_tol=1e-4, abs_tol=1e-9)
+        # A fixed absolute tolerance can accept wildly wrong microscopic
+        # charges. Compare relative to the expected magnitude at SymPy precision;
+        # an exact zero key requires a zero answer.
+        return bool(sp.Abs(student - expected) <= sp.Rational(1, 10000) * sp.Abs(expected))
     except (ValueError, SyntaxError, TypeError, ArithmeticError, RecursionError, AttributeError):
         return False

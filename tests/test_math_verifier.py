@@ -13,6 +13,13 @@ class MathVerifierTests(unittest.TestCase):
         self.assertTrue(verify_numeric_answer("100 cm", "1 m"))
         self.assertFalse(verify_numeric_answer("1", "1 m"))
 
+    def test_electrostatic_units(self):
+        self.assertTrue(verify_numeric_answer("2 µC", "2e-6 C"))
+        self.assertTrue(verify_numeric_answer("5 V/m", "5 N/C"))
+        self.assertFalse(verify_numeric_answer("5 C", "5 N"))
+        self.assertFalse(verify_numeric_answer("2e-19 C", "1e-19 C"))
+        self.assertTrue(verify_numeric_answer("1.00001e-19 C", "1e-19 C"))
+
     def test_disallowed_syntax(self):
         for answer in ["f(1)", "[1]", "x.y", "2**10000000", "1/0"]:
             self.assertFalse(verify_numeric_answer(answer, "1"))

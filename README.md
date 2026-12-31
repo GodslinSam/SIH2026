@@ -12,7 +12,7 @@ Elenchus AI helps students work through Physics concepts by explaining their rea
 - Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and strictly validated model-generated evaluations. Tutoring and checkpoint grading receive the preceding tutor prompt and its supporting NCERT passages. Uncertain, malformed or failed evaluations leave mastery and assessment progress unchanged.
 - Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session tracks a nonclinical learning-struggle heuristic based on the time since the last tutor prompt, incorrect attempts and explicit hint requests. Three consecutive errors or three hint requests can trigger a simpler lesson even if responses are fast; a correct response or successful support resets the struggle streak.
 - Requires **80% estimated mastery and three distinct correctly answered Socratic prompts** before the Feynman checkpoint. Unlocks independent assessment after both checkpoints pass and that mastery requirement is met. The Feynman checkpoint asks the student to explain in their own words. The counterfactual checkpoint asks what would change under different assumptions.
-- Accepts typed answers or photos of handwritten work during the assessment. Groq vision transcribes the image, SymPy checks numerical answers, and a Groq text model evaluates conceptual answers.
+- Accepts typed answers or photos of handwritten work during the assessment. Groq vision proposes a transcription that the learner reviews and can edit before submitting. SymPy checks numerical answers, and a Groq text model evaluates conceptual answers against the stored assessment evidence.
 
 ## Run locally
 
@@ -30,12 +30,12 @@ You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and A
 
    In Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1`.
 
-2. Create a `.env` file in the repository root. Replace the credential placeholders with values from your accounts. The two Groq model IDs below are the defaults in the code. Change them if your account uses different models.
+2. Create a `.env` file in the repository root. Replace the credential placeholders with values from your accounts. The text model below is the default in the code. Set the optional vision model to an image-capable model available in your Groq account; omit that variable to use typed assessments only.
 
    ```dotenv
    GROQ_API_KEY=your_groq_api_key
    GROQ_TEXT_MODEL=openai/gpt-oss-120b
-   GROQ_VISION_MODEL=qwen/qwen3.6-27b
+   GROQ_VISION_MODEL=your_available_image_capable_groq_model
 
    CHROMA_COLLECTION=ncert_physics
    CHROMA_MIN_SIMILARITY=0.30
@@ -68,7 +68,7 @@ flowchart TD
     H -->|Keep learning| C
 ```
 
-The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks the model for 10 questions from retrieved material and starts only if at least five are returned. A browser visibility or blur signal can cancel an active assessment.
+The tutor returns an explanation of the retrieval failure when no context comes back. The assessment asks for 10 questions, accepts 5–10 distinct schema-valid questions, checks numerical answer-key syntax, and requires a supporting excerpt found in the supplied NCERT context. This validates the format and provenance, not the factual correctness of every generated key. A browser visibility or blur signal can cancel an active assessment.
 
 ## Project structure
 
@@ -84,5 +84,5 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 
 - Coverage depends on the PDF and the passages retrieved for a question. Retrieval filters for NCERT provenance metadata, deduplicates candidates and reranks with a configurable local cosine threshold (default 0.30), which is a provisional relevance heuristic, not factual verification. Grounding helps reduce unsupported answers, and model outputs still need review.
 - BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype, including selected mechanics and electrostatics relationships. The router validates suggested prerequisites against graph edges, retrieves separate NCERT evidence and tracks prerequisite practice separately from the main topic. Unknown relationships do not trigger prerequisite teaching.
-- Numerical grading uses a tight absolute tolerance, so rounding can affect the result. Focus monitoring is a browser-based signal.
+- Numerical grading uses restricted arithmetic, supported SI units and a relative tolerance of 0.01%; expected zero requires exact zero. Model-generated numerical keys still require review. Focus monitoring is a browser-based signal.
 - A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.
