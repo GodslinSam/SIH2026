@@ -1,5 +1,6 @@
 """Best-effort, local visibility reminders; no automatic cheating accusation."""
 import json
+import streamlit as st
 import streamlit.components.v1 as components
 
 
@@ -37,4 +38,8 @@ def focus_reminder_html(run_id: str) -> str:
 
 
 def inject_focus_integrity_detector(run_id: str):
-    components.html(focus_reminder_html(run_id), height=38)
+    markup = focus_reminder_html(run_id)
+    if hasattr(st, "iframe"):
+        st.iframe(markup, height=38)
+    else:
+        components.html(markup, height=38)

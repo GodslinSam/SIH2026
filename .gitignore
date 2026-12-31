@@ -3,3 +3,7 @@
 .idea/
 __pycache__/
 *.pyc
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.pytest_cache/

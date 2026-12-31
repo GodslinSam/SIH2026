@@ -314,7 +314,7 @@ Do not introduce information outside the NCERT context.
                 "for a Feynman checkpoint."
             )
 
-        prompt = f"""
+        prompt = rf"""
 {GROUNDING_POLICY}
 
 VERIFIED NCERT CONTEXT:
@@ -330,7 +330,7 @@ MATHEMATICAL FORMATTING:
 - Every mathematical variable or expression in normal sentences MUST use \( ... \).
 - Every standalone equation MUST use \[ ... \].
 - Never output raw LaTeX commands such as \mathbb, \frac, \vec, \cdot, etc. outside math delimiters.
-- Example: write \(F=qE\), not F=qE and not \\mathbb{{F}}=q\\mathbb{{E}}.
+- Example: write \(F=qE\), not F=qE and not \mathbb{{F}}=q\mathbb{{E}}.
 
 Do NOT teach the answer.
 

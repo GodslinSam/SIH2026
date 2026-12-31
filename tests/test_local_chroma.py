@@ -1,0 +1,38 @@
+"""Real local Chroma integration using a deterministic embedding test double."""
+import importlib.util
+import unittest
+from uuid import uuid4
+
+
+@unittest.skipUnless(importlib.util.find_spec("langchain_chroma"), "Chroma integration packages not installed")
+class LocalChromaTests(unittest.TestCase):
+    def test_real_index_upsert_filter_retrieve(self):
+        from langchain_chroma import Chroma
+        from langchain_core.documents import Document
+        from langchain_core.embeddings import Embeddings
+        from rag_engine import NCERTRetriever
+        from vector_ingest import stable_chunk_ids
+
+        class TestEmbeddings(Embeddings):
+            def embed_query(self, text):
+                return [1.0, 0.0] if "force" in text.lower() else [0.0, 1.0]
+            def embed_documents(self, texts):
+                return [self.embed_query(text) for text in texts]
+
+        embeddings = TestEmbeddings()
+        db = Chroma(collection_name="test-" + uuid4().hex, embedding_function=embeddings)
+        metadata = {"source_type":"NCERT", "curriculum":"NCERT", "subject":"Physics",
+                    "source_file":"chapter.pdf", "page":0}
+        docs = [Document(page_content="Force is mass times acceleration.", metadata=metadata),
+                Document(page_content="Unrelated material.", metadata={**metadata, "page":1})]
+        ids = stable_chunk_ids(docs, "test-document")
+        try:
+            db.add_documents(docs, ids=ids)
+            db.add_documents(docs, ids=ids)
+            self.assertEqual(len(db.get()["ids"]), 2)
+            result = NCERTRetriever(db=db, embeddings=embeddings, min_similarity=0.5).retrieve("force")
+            self.assertEqual(len(result["sources"]), 1)
+            self.assertIn("Force is mass times acceleration.", result["context"])
+            self.assertEqual(result["sources"][0]["page"], 0)
+        finally:
+            db.delete_collection()

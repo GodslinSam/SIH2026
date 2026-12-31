@@ -86,3 +86,32 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 - BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype, including selected mechanics and electrostatics relationships. The router validates suggested prerequisites against graph edges, retrieves separate NCERT evidence and tracks prerequisite practice separately from the main topic. Unknown relationships do not trigger prerequisite teaching.
 - Numerical grading uses restricted arithmetic, supported SI units and a relative tolerance of 0.01%; expected zero requires exact zero. Model-generated numerical keys still require review. Focus monitoring is a browser-based reminder that may not work in every browser or survive a reload. Recent chat/model memory is bounded; progress remains session-local, not durable student storage.
 - A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.
+
+## Verification before merging
+
+Use Python 3.12 (the tested Python version). Most direct dependencies are pinned to
+versions exercised in the regression environment. LangChain and Sentence Transformers
+remain unpinned until the full cloud/embedding integration is verified; this is not yet
+a complete dependency lock or vulnerability audit.
+
+Copy `.env.example` to a local `.env` and provide your own service credentials.
+Never commit real keys. Run:
+
+```bash
+python -m pip install -r requirements.txt
+python -W error::SyntaxWarning -m compileall -q -f .
+python -m unittest discover -s tests -v
+python -m scripts.live_smoke
+```
+
+The regression suite uses deterministic service doubles for the Streamlit/LangGraph
+learning and assessment workflow, a real local Chroma collection with deterministic
+test embeddings, and unit tests for BKT, mathematics, retrieval, evaluation,
+assessment and OCR. The live smoke test reads the configured Chroma Cloud collection,
+calls Groq, and checks the configured vision model with a synthetic image if available.
+It does not write to the cloud. A real handwriting sample, actual Sentence Transformers
+embeddings, live cloud retrieval and a browser run remain separate release gates.
+
+Use a dedicated test collection for re-ingestion of the bundled PDF before live checks.
+Do not overwrite production collections. If OCR is intentionally disabled, typed
+assessment is available; confirm that scope before release.

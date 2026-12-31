@@ -24,3 +24,11 @@ Run `python -m unittest discover -s tests -v` for offline tests and
 `python -m compileall -q .` for syntax checks. Mock external clients when
 possible. Perform live Groq/Chroma and Streamlit user-flow checks separately
 with authorized credentials before merging. Never commit API keys.
+
+## Release gate
+
+The implementation commits are on `improvements/incremental-hardening`. Do not merge
+to `main` until authorized live verification is complete. Run the full regression suite,
+test the existing Groq models and Chroma Cloud collection, verify the actual embedding
+model/ingestion, review live-generated assessments and real handwriting if OCR is enabled.
+Use `python -m scripts.live_smoke` with a private local `.env`.
