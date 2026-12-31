@@ -13,7 +13,7 @@ def main():
     args = parser.parse_args()
     load_dotenv()
     missing = [name for name in (
-        "GROQ_API_KEY", "CHROMA_TENANT", "CHROMA_DATABASE", "CHROMA_API_KEY"
+        "GROQ_API_KEY",
     ) if not os.getenv(name)]
     if missing:
         print("Missing environment variables:", ", ".join(missing))
@@ -33,9 +33,9 @@ def main():
         context = result["context"]
         if not context or not result["sources"]:
             raise ValueError("No relevant indexed NCERT evidence")
-        print("PASS: Chroma Cloud retrieval")
+        print("PASS: persistent ChromaDB retrieval")
     except Exception as exc:
-        print("FAIL: Chroma Cloud retrieval:", type(exc).__name__)
+        print("FAIL: persistent ChromaDB retrieval:", type(exc).__name__)
         return 1
 
     try:

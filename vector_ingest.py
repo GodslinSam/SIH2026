@@ -1,4 +1,4 @@
-"""Index NCERT PDFs using deterministic chunk IDs in Chroma Cloud."""
+"""Index NCERT PDFs using deterministic chunk IDs in persistent ChromaDB."""
 import hashlib
 import os
 from pathlib import Path
@@ -48,8 +48,8 @@ def ingest_ncert_pdf(pdf_path: str):
     collection_name = os.getenv("CHROMA_COLLECTION", "ncert_physics")
     db = Chroma(
         collection_name=collection_name, embedding_function=embeddings,
-        tenant=os.getenv("CHROMA_TENANT"), database=os.getenv("CHROMA_DATABASE"),
-        chroma_cloud_api_key=os.getenv("CHROMA_API_KEY"),
+        persist_directory=(os.getenv("CHROMA_PERSIST_DIRECTORY")
+                           or str(Path(__file__).resolve().parent / "chroma_db")),
     )
     db.add_documents(chunks, ids=ids)
     print(f"Indexed {len(chunks)} NCERT chunks into '{collection_name}'.")

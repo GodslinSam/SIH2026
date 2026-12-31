@@ -17,6 +17,7 @@ Work on an isolated branch; each change should have its own focused commit.
 | 09 | Assessment/OCR | Validate questions, confidence and transcribed answers; avoid grading service errors. |
 | 10 | Session integrity | Bound conversation history, persist question-level feedback and avoid presenting focus signals as cheating proof. |
 | 11 | Docs/regression | Explain limits and configuration, run offline regression tests, and document live checks. |
+| 12 | Persistent ChromaDB | Use the same Chroma engine without the discontinued cloud service; verify persistence and retrieval. |
 
 ## Validation
 
@@ -29,6 +30,6 @@ with authorized credentials before merging. Never commit API keys.
 
 The implementation commits are on `improvements/incremental-hardening`. Do not merge
 to `main` until authorized live verification is complete. Run the full regression suite,
-test the existing Groq models and Chroma Cloud collection, verify the actual embedding
+test the existing Groq models and persistent ChromaDB collection, verify the actual embedding
 model/ingestion, review live-generated assessments and real handwriting if OCR is enabled.
 Use `python -m scripts.live_smoke` with a private local `.env`.

@@ -2,6 +2,7 @@
 import logging
 import math
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
@@ -36,9 +37,8 @@ class NCERTRetriever:
         self.db = db if db is not None else Chroma(
             collection_name=os.getenv("CHROMA_COLLECTION", "ncert_physics"),
             embedding_function=self.embeddings,
-            tenant=os.getenv("CHROMA_TENANT"),
-            database=os.getenv("CHROMA_DATABASE"),
-            chroma_cloud_api_key=os.getenv("CHROMA_API_KEY"),
+            persist_directory=(os.getenv("CHROMA_PERSIST_DIRECTORY")
+                               or str(Path(__file__).resolve().parent / "chroma_db")),
         )
 
     def retrieve(self, query: str, k: int = 5) -> dict:

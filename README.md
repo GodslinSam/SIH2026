@@ -8,7 +8,7 @@ Elenchus AI helps students work through Physics concepts by explaining their rea
 
 ## What the tutor does
 
-- Retrieves NCERT passages from Chroma Cloud and displays their filenames and page numbers when available.
+- Retrieves NCERT passages from persistent ChromaDB and displays their filenames and page numbers when available.
 - Uses LangGraph to route each turn to an explanation, a Socratic question, prerequisite help, a simpler prompt, or a checkpoint. Python rules choose the next route using session state and strictly validated model-generated evaluations. Tutoring and checkpoint grading receive the preceding tutor prompt and its supporting NCERT passages. Uncertain, malformed or failed evaluations leave mastery and assessment progress unchanged.
 - Updates a Bayesian Knowledge Tracing (BKT) mastery estimate from evaluated Socratic attempts, checkpoint answers, and assessment answers. The session tracks a nonclinical learning-struggle heuristic based on the time since the last tutor prompt, incorrect attempts and explicit hint requests. Three consecutive errors or three hint requests can trigger a simpler lesson even if responses are fast; a correct response or successful support resets the struggle streak.
 - Requires **80% estimated mastery and three distinct correctly answered Socratic prompts** before the Feynman checkpoint. Unlocks independent assessment after both checkpoints pass and that mastery requirement is met. The Feynman checkpoint asks the student to explain in their own words. The counterfactual checkpoint asks what would change under different assumptions.
@@ -16,7 +16,7 @@ Elenchus AI helps students work through Physics concepts by explaining their rea
 
 ## Run locally
 
-You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and API key. The first ingestion may download the `all-MiniLM-L6-v2` embedding model.
+You’ll need Python, a Groq API key (no Chroma API key is needed). The first ingestion may download the `all-MiniLM-L6-v2` embedding model.
 
 1. Clone the repository and install the dependencies in a virtual environment.
 
@@ -39,12 +39,11 @@ You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and A
 
    CHROMA_COLLECTION=ncert_physics
    CHROMA_MIN_SIMILARITY=0.30
-   CHROMA_TENANT=your_chroma_tenant
-   CHROMA_DATABASE=your_chroma_database
-   CHROMA_API_KEY=your_chroma_api_key
+   # Optional; defaults to chroma_db/ beside app.py.
+   CHROMA_PERSIST_DIRECTORY=
    ```
 
-3. Index the bundled chapter, then start Streamlit. Use a fresh collection for the first run of this version to avoid legacy randomly-IDed chunks. Re-ingesting an identical PDF uses deterministic IDs and upserts the same chunks; use a new collection for a revised PDF or splitter settings.
+3. Index the bundled chapter, then start Streamlit. The database is created locally and persists between restarts; keep the database directory on durable storage for a deployment. Do not commit generated database files. Use a fresh collection for the first run of this version to avoid legacy randomly-IDed chunks. Re-ingesting an identical PDF uses deterministic IDs and upserts the same chunks; use a new collection for a revised PDF or splitter settings.
 
    ```bash
    python vector_ingest.py
@@ -57,7 +56,7 @@ You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and A
 
 ```mermaid
 flowchart TD
-    A["NCERT chapter PDF"] --> B["Chroma Cloud index"]
+    A["NCERT chapter PDF"] --> B["Persistent ChromaDB index"]
     C["Student message"] --> D["Retrieve NCERT passages"]
     B --> D
     D --> E["Evaluate turn and route lesson"]
@@ -85,13 +84,13 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 - Coverage depends on the PDF and the passages retrieved for a question. Retrieval filters for NCERT provenance metadata, deduplicates candidates and reranks with a configurable local cosine threshold (default 0.30), which is a provisional relevance heuristic, not factual verification. Grounding helps reduce unsupported answers, and model outputs still need review.
 - BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype, including selected mechanics and electrostatics relationships. The router validates suggested prerequisites against graph edges, retrieves separate NCERT evidence and tracks prerequisite practice separately from the main topic. Unknown relationships do not trigger prerequisite teaching.
 - Numerical grading uses restricted arithmetic, supported SI units and a relative tolerance of 0.01%; expected zero requires exact zero. Model-generated numerical keys still require review. Focus monitoring is a browser-based reminder that may not work in every browser or survive a reload. Recent chat/model memory is bounded; progress remains session-local, not durable student storage.
-- A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.
+- A live session needs Groq and persistent ChromaDB. ChromaDB stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.
 
 ## Verification before merging
 
 Use Python 3.12 (the tested Python version). Most direct dependencies are pinned to
 versions exercised in the regression environment. LangChain and Sentence Transformers
-remain unpinned until the full cloud/embedding integration is verified; this is not yet
+remain unpinned until the full Groq/embedding integration is verified; this is not yet
 a complete dependency lock or vulnerability audit.
 
 Copy `.env.example` to a local `.env` and provide your own service credentials.
@@ -107,10 +106,10 @@ python -m scripts.live_smoke
 The regression suite uses deterministic service doubles for the Streamlit/LangGraph
 learning and assessment workflow, a real local Chroma collection with deterministic
 test embeddings, and unit tests for BKT, mathematics, retrieval, evaluation,
-assessment and OCR. The live smoke test reads the configured Chroma Cloud collection,
+assessment and OCR. The live smoke test reads the configured persistent ChromaDB collection,
 calls Groq, and checks the configured vision model with a synthetic image if available.
-It does not write to the cloud. A real handwriting sample, actual Sentence Transformers
-embeddings, live cloud retrieval and a browser run remain separate release gates.
+It does not ingest or modify indexed documents. A real handwriting sample, actual Sentence Transformers
+embeddings, live persistent retrieval and a browser run remain separate release gates.
 
 Use a dedicated test collection for re-ingestion of the bundled PDF before live checks.
 Do not overwrite production collections. If OCR is intentionally disabled, typed
