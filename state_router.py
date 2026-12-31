@@ -88,10 +88,10 @@ def retrieve_node(
         ""
     )
 
-    retrieval_query = (
-        f"{topic}\n"
-        f"{student_query}"
-    )
+    previous_prompt = state.get("last_learning_prompt", "")
+    # Short answers alone are poor retrieval queries. Preserve topic and
+    # previous question for retrieval while bounding the extra prompt length.
+    retrieval_query = f"{topic}\n{previous_prompt[-800:]}\n{student_query}"
 
     result = retriever.retrieve(
         retrieval_query,

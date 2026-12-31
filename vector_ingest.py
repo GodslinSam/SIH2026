@@ -1,4 +1,7 @@
+"""Index NCERT PDFs using deterministic chunk IDs in Chroma Cloud."""
+import hashlib
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFLoader
@@ -9,104 +12,48 @@ from langchain_community.embeddings import HuggingFaceEmbeddings
 load_dotenv()
 
 
-COLLECTION_NAME = os.getenv(
-    "CHROMA_COLLECTION",
-    "ncert_physics"
-)
+def stable_chunk_ids(chunks, document_digest: str) -> list[str]:
+    ids = []
+    for index, chunk in enumerate(chunks):
+        page = chunk.metadata.get("page")
+        chunk.metadata["document_sha256"] = document_digest
+        chunk.metadata["chunk_index"] = index
+        key = f"{document_digest}:{page}:{index}:{chunk.page_content}"
+        ids.append(hashlib.sha256(key.encode("utf-8")).hexdigest())
+    return ids
 
 
 def ingest_ncert_pdf(pdf_path: str):
-    """
-    Ingest verified NCERT PDF into Chroma Cloud.
-
-    This file should be run when the curriculum PDF changes.
-    It does NOT need to run every time the Streamlit app starts.
-    """
-
-    if not os.path.exists(pdf_path):
-        raise FileNotFoundError(
-            f"NCERT PDF not found: {pdf_path}"
-        )
-
-    print(f"--> Loading NCERT PDF: {pdf_path}")
-
-    loader = PyPDFLoader(pdf_path)
-
-    documents = loader.load()
-
+    """Repeated ingestion of the same PDF and splitter configuration upserts IDs."""
+    path = Path(pdf_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"NCERT PDF not found: {path}")
+    documents = PyPDFLoader(str(path)).load()
     if not documents:
-        raise ValueError(
-            "The PDF contained no readable pages."
-        )
-
-    # ---------------------------------------------------------
-    # Add provenance metadata
-    # ---------------------------------------------------------
-
+        raise ValueError("The PDF contained no readable pages.")
     for doc in documents:
-
-        doc.metadata["source_type"] = "NCERT"
-        doc.metadata["curriculum"] = "NCERT"
-        doc.metadata["subject"] = "Physics"
-        doc.metadata["source_file"] = os.path.basename(
-            pdf_path
+        doc.metadata.update(
+            source_type="NCERT", curriculum="NCERT", subject="Physics",
+            source_file=path.name,
         )
-
-    # ---------------------------------------------------------
-    # Split document
-    # ---------------------------------------------------------
-
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800,
-        chunk_overlap=100,
-        separators=[
-            "\n\n",
-            "\n",
-            ". ",
-            " ",
-            ""
-        ],
+        chunk_size=800, chunk_overlap=100,
+        separators=["\n\n", "\n", ". ", " ", ""],
     )
-
-    chunks = splitter.split_documents(
-        documents
+    chunks = [chunk for chunk in splitter.split_documents(documents) if chunk.page_content.strip()]
+    if not chunks:
+        raise ValueError("The PDF contained no nonempty chunks.")
+    ids = stable_chunk_ids(chunks, hashlib.sha256(path.read_bytes()).hexdigest())
+    embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+    collection_name = os.getenv("CHROMA_COLLECTION", "ncert_physics")
+    db = Chroma(
+        collection_name=collection_name, embedding_function=embeddings,
+        tenant=os.getenv("CHROMA_TENANT"), database=os.getenv("CHROMA_DATABASE"),
+        chroma_cloud_api_key=os.getenv("CHROMA_API_KEY"),
     )
-
-    print(
-        f"--> Created {len(chunks)} NCERT chunks."
-    )
-
-    # ---------------------------------------------------------
-    # Embeddings
-    # ---------------------------------------------------------
-
-    embeddings = HuggingFaceEmbeddings(
-        model_name="all-MiniLM-L6-v2"
-    )
-
-    # ---------------------------------------------------------
-    # Chroma Cloud
-    # ---------------------------------------------------------
-
-    Chroma.from_documents(
-        documents=chunks,
-        embedding=embeddings,
-        collection_name=COLLECTION_NAME,
-        tenant=os.getenv("CHROMA_TENANT"),
-        database=os.getenv("CHROMA_DATABASE"),
-        chroma_cloud_api_key=os.getenv(
-            "CHROMA_API_KEY"
-        ),
-    )
-
-    print(
-        f"--> Successfully indexed NCERT into "
-        f"Chroma collection '{COLLECTION_NAME}'."
-    )
+    db.add_documents(chunks, ids=ids)
+    print(f"Indexed {len(chunks)} NCERT chunks into '{collection_name}'.")
 
 
 if __name__ == "__main__":
-
-    ingest_ncert_pdf(
-        "ncert_physics_chapter.pdf"
-    )
+    ingest_ncert_pdf("ncert_physics_chapter.pdf")

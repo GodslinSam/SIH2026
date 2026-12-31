@@ -38,12 +38,13 @@ You’ll need Python, a Groq API key, and a Chroma Cloud tenant, database, and A
    GROQ_VISION_MODEL=qwen/qwen3.6-27b
 
    CHROMA_COLLECTION=ncert_physics
+   CHROMA_MIN_SIMILARITY=0.30
    CHROMA_TENANT=your_chroma_tenant
    CHROMA_DATABASE=your_chroma_database
    CHROMA_API_KEY=your_chroma_api_key
    ```
 
-3. Index the bundled chapter, then start Streamlit. Run ingestion once for the collection you want to use. For a revised PDF, use a fresh collection to avoid mixing it with old chunks.
+3. Index the bundled chapter, then start Streamlit. Use a fresh collection for the first run of this version to avoid legacy randomly-IDed chunks. Re-ingesting an identical PDF uses deterministic IDs and upserts the same chunks; use a new collection for a revised PDF or splitter settings.
 
    ```bash
    python vector_ingest.py
@@ -81,7 +82,7 @@ The tutor returns an explanation of the retrieval failure when no context comes 
 
 ## Prototype limits
 
-- Coverage depends on the PDF and the passages retrieved for a question. Grounding helps reduce unsupported answers, and model outputs still need review.
+- Coverage depends on the PDF and the passages retrieved for a question. Retrieval filters for NCERT provenance metadata, deduplicates candidates and reranks with a configurable local cosine threshold (default 0.30), which is a provisional relevance heuristic, not factual verification. Grounding helps reduce unsupported answers, and model outputs still need review.
 - BKT parameters and the three-prompt gate are prototype assumptions, not calibrated using student outcomes; repeated prompts are deduplicated by normalized text only. The evaluator’s confidence scores are model-reported, not calibrated; a score below 0.60 causes the evaluator to abstain rather than record a wrong answer. The prerequisite graph is a small hand-authored prototype, including selected mechanics and electrostatics relationships. The router validates suggested prerequisites against graph edges, retrieves separate NCERT evidence and tracks prerequisite practice separately from the main topic. Unknown relationships do not trigger prerequisite teaching.
 - Numerical grading uses a tight absolute tolerance, so rounding can affect the result. Focus monitoring is a browser-based signal.
 - A live session needs Groq and Chroma Cloud. Chroma Cloud stores the indexed chapter and searches its embeddings. Tutoring, grading, and OCR send relevant prompts, text, or images to Groq.

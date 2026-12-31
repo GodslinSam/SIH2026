@@ -9,9 +9,10 @@ def show_sources(
         return
 
     with st.expander(
-        "📚 Verified NCERT sources used"
+        "📚 Retrieved NCERT sources"
     ):
 
+        st.caption("Retrieved references support grounding; they are not independent verification of every generated claim.")
         for index, source in enumerate(
             sources,
             start=1
