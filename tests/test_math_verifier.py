@@ -20,6 +20,15 @@ class MathVerifierTests(unittest.TestCase):
         self.assertFalse(verify_numeric_answer("2e-19 C", "1e-19 C"))
         self.assertTrue(verify_numeric_answer("1.00001e-19 C", "1e-19 C"))
 
+    def test_compact_units_from_ocr_and_typed_answers(self):
+        self.assertTrue(verify_numeric_answer("2C", "2 C"))
+        self.assertTrue(verify_numeric_answer("2µC", "2e-6 C"))
+        self.assertTrue(verify_numeric_answer("(2+3)N", "5 N"))
+        self.assertFalse(verify_numeric_answer("2C", "2 N"))
+        self.assertFalse(verify_numeric_answer("2abcC", "2 C"))
+        self.assertTrue(verify_numeric_answer("8.99e9 N·m²·C⁻²", "8.99e9 N*m^2/C^2"))
+        self.assertFalse(verify_numeric_answer("8.99e9 N*m^2*C^-1", "8.99e9 N*m^2/C^2"))
+
     def test_disallowed_syntax(self):
         for answer in ["f(1)", "[1]", "x.y", "2**10000000", "1/0"]:
             self.assertFalse(verify_numeric_answer(answer, "1"))

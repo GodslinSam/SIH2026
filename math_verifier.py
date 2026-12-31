@@ -21,15 +21,18 @@ _UNITS = {
     "F": ((-1, -2, 2, 2), 1), "uF": ((-1, -2, 2, 2), 1e-6),
     "C/m^2": ((0, -2, 0, 1), 1), "N*m^2/C^2": ((1, 3, -2, -2), 1),
     "N*m^2/C": ((1, 3, -2, -1), 1),
+    "N*m^2*C^-2": ((1, 3, -2, -2), 1),
+    "N*m^2*C^-1": ((1, 3, -2, -1), 1),
+    "N*C^-1": ((1, 1, -2, -1), 1), "V*m^-1": ((1, 1, -2, -1), 1),
 }
 _UNIT_PATTERN = re.compile(
-    r"\s+(" + "|".join(re.escape(x) for x in sorted(_UNITS, key=len, reverse=True)) + r")$"
+    r"(?:\s+|(?<=[0-9)]))(" + "|".join(re.escape(x) for x in sorted(_UNITS, key=len, reverse=True)) + r")$"
 )
 _SYMBOL = re.compile(r"[A-Za-z][A-Za-z0-9]{0,15}\Z")
 
 
 def _split_unit(expression):
-    expression = expression.strip().replace("²", "^2").replace("**2", "^2").replace("μ", "u").replace("µ", "u").replace("·", "*")
+    expression = expression.strip().replace("⁻²", "^-2").replace("⁻¹", "^-1").replace("²", "^2").replace("**2", "^2").replace("μ", "u").replace("µ", "u").replace("·", "*").replace("−", "-")
     match = _UNIT_PATTERN.search(expression)
     if match:
         return expression[:match.start()].strip(), _UNITS[match.group(1)]
